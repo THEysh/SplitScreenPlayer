@@ -111,7 +111,7 @@ class PaneOverlay extends ConsumerWidget {
         .toList(growable: false);
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
@@ -119,129 +119,200 @@ class PaneOverlay extends ConsumerWidget {
           colors: [Color(0xCC000000), Color(0x00000000)],
         ),
       ),
-      child: Row(
-        children: [
-          // 可拖拽交换手柄
-          Tooltip(
-            message: '按住拖到其他窗口可交换位置',
-            child: Draggable<int>(
-              data: slot.slotId,
-              feedback: Material(
-                color: Colors.transparent,
-                child: Chip(
-                  backgroundColor: const Color(0xFF3B82F6),
-                  avatar: const Icon(Icons.swap_horiz_rounded, size: 16),
-                  label: Text('交换窗口 ${slot.slotId + 1}'),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isNarrow = constraints.maxWidth < 290;
+
+          return Row(
+            children: [
+              // 可拖拽交换手柄
+              Tooltip(
+                message: '按住拖到其他窗口可交换位置',
+                child: Draggable<int>(
+                  data: slot.slotId,
+                  feedback: Material(
+                    color: Colors.transparent,
+                    child: Chip(
+                      backgroundColor: const Color(0xFF3B82F6),
+                      avatar: const Icon(Icons.swap_horiz_rounded, size: 16),
+                      label: Text('交换窗口 ${slot.slotId + 1}'),
+                    ),
+                  ),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color:
+                          isActive ? const Color(0xFF3B82F6) : Colors.white24,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.drag_indicator,
+                          size: 11,
+                          color: Colors.white70,
+                        ),
+                        const SizedBox(width: 2),
+                        Text(
+                          isNarrow
+                              ? '#${slot.slotId + 1}'
+                              : '窗口 ${slot.slotId + 1}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: isActive ? const Color(0xFF3B82F6) : Colors.white24,
-                  borderRadius: BorderRadius.circular(4),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  slot.playlist.length > 1
+                      ? '[${slot.currentIndex + 1}/${slot.playlist.length}] ${slot.currentMedia?.title ?? ''}'
+                      : (slot.currentMedia?.title ?? ''),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Colors.white,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.drag_indicator,
-                      size: 12,
-                      color: Colors.white70,
+              ),
+              if (suppressedByPolicy)
+                const Padding(
+                  padding: EdgeInsets.only(right: 2),
+                  child: Tooltip(
+                    message: '当前为「仅激活窗口出声」模式，点击此窗口即可恢复出声',
+                    child: Icon(
+                      Icons.hearing_disabled_rounded,
+                      size: 15,
+                      color: Colors.amberAccent,
                     ),
-                    const SizedBox(width: 2),
-                    Text(
-                      '窗口 ${slot.slotId + 1}',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
+                  ),
+                ),
+              if (isNarrow)
+                PopupMenuButton<String>(
+                  tooltip: '窗口操作',
+                  padding: EdgeInsets.zero,
+                  iconSize: 18,
+                  icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
+                  onSelected: (value) {
+                    final layoutNotifier = ref.read(layoutProvider.notifier);
+                    if (value == 'playlist') {
+                      onOpenPlaylist();
+                    } else if (value == 'source') {
+                      onPickSource();
+                    } else if (value == 'clear') {
+                      onClearSource();
+                    } else if (value == 'master') {
+                      layoutNotifier.makeMasterSlot(slot.slotId);
+                    } else if (value.startsWith('swap:')) {
+                      final target = int.tryParse(value.substring(5));
+                      if (target != null) {
+                        layoutNotifier.swapSlots(slot.slotId, target);
+                      }
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    PopupMenuItem(
+                      value: 'playlist',
+                      child: Text('播放列表 (${slot.playlist.length})'),
+                    ),
+                    const PopupMenuItem(
+                      value: 'source',
+                      child: Text('更换视频源'),
+                    ),
+                    if (layout.layoutType == SplitLayoutType.masterDetail &&
+                        layout.slotOrder.first != slot.slotId)
+                      const PopupMenuItem(
+                        value: 'master',
+                        child: Text('设为主窗口（大窗）'),
                       ),
+                    for (final other in visibleOthers)
+                      PopupMenuItem(
+                        value: 'swap:$other',
+                        child: Text('与窗口 ${other + 1} 交换位置'),
+                      ),
+                    const PopupMenuDivider(),
+                    const PopupMenuItem(
+                      value: 'clear',
+                      child: Text('关闭当前视频'),
                     ),
                   ],
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              slot.playlist.length > 1
-                  ? '[${slot.currentIndex + 1}/${slot.playlist.length}] ${slot.currentMedia?.title ?? ''}'
-                  : (slot.currentMedia?.title ?? ''),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 12,
-                color: Colors.white,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-          if (suppressedByPolicy)
-            const Padding(
-              padding: EdgeInsets.only(right: 4),
-              child: Tooltip(
-                message: '当前为「仅激活窗口出声」模式，点击此窗口即可恢复出声',
-                child: Icon(
-                  Icons.hearing_disabled_rounded,
-                  size: 16,
-                  color: Colors.amberAccent,
-                ),
-              ),
-            ),
-          IconButton(
-            tooltip: '播放列表 (${slot.playlist.length})',
-            iconSize: 18,
-            visualDensity: VisualDensity.compact,
-            onPressed: onOpenPlaylist,
-            icon: const Icon(Icons.queue_music_rounded, color: Colors.white),
-          ),
-          if (visibleOthers.isNotEmpty)
-            PopupMenuButton<String>(
-              tooltip: '交换窗口位置',
-              padding: EdgeInsets.zero,
-              iconSize: 18,
-              icon: const Icon(Icons.swap_horiz_rounded, color: Colors.white),
-              onSelected: (value) {
-                final layoutNotifier = ref.read(layoutProvider.notifier);
-                if (value == 'master') {
-                  layoutNotifier.makeMasterSlot(slot.slotId);
-                } else if (value.startsWith('swap:')) {
-                  final target = int.tryParse(value.substring(5));
-                  if (target != null) {
-                    layoutNotifier.swapSlots(slot.slotId, target);
-                  }
-                }
-              },
-              itemBuilder: (context) => [
-                if (layout.layoutType == SplitLayoutType.masterDetail &&
-                    layout.slotOrder.first != slot.slotId)
-                  const PopupMenuItem(
-                    value: 'master',
-                    child: Text('设为主窗口（大窗）'),
+                )
+              else ...[
+                IconButton(
+                  tooltip: '播放列表 (${slot.playlist.length})',
+                  iconSize: 18,
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onOpenPlaylist,
+                  icon: const Icon(
+                    Icons.queue_music_rounded,
+                    color: Colors.white,
                   ),
-                for (final other in visibleOthers)
-                  PopupMenuItem(
-                    value: 'swap:$other',
-                    child: Text('与窗口 ${other + 1} 交换位置'),
+                ),
+                if (visibleOthers.isNotEmpty)
+                  PopupMenuButton<String>(
+                    tooltip: '交换窗口位置',
+                    padding: EdgeInsets.zero,
+                    iconSize: 18,
+                    icon: const Icon(
+                      Icons.swap_horiz_rounded,
+                      color: Colors.white,
+                    ),
+                    onSelected: (value) {
+                      final layoutNotifier = ref.read(layoutProvider.notifier);
+                      if (value == 'master') {
+                        layoutNotifier.makeMasterSlot(slot.slotId);
+                      } else if (value.startsWith('swap:')) {
+                        final target = int.tryParse(value.substring(5));
+                        if (target != null) {
+                          layoutNotifier.swapSlots(slot.slotId, target);
+                        }
+                      }
+                    },
+                    itemBuilder: (context) => [
+                      if (layout.layoutType == SplitLayoutType.masterDetail &&
+                          layout.slotOrder.first != slot.slotId)
+                        const PopupMenuItem(
+                          value: 'master',
+                          child: Text('设为主窗口（大窗）'),
+                        ),
+                      for (final other in visibleOthers)
+                        PopupMenuItem(
+                          value: 'swap:$other',
+                          child: Text('与窗口 ${other + 1} 交换位置'),
+                        ),
+                    ],
                   ),
+                IconButton(
+                  tooltip: '更换视频源',
+                  iconSize: 18,
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onPickSource,
+                  icon: const Icon(
+                    Icons.folder_open_rounded,
+                    color: Colors.white,
+                  ),
+                ),
+                IconButton(
+                  tooltip: '关闭当前视频',
+                  iconSize: 18,
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onClearSource,
+                  icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                ),
               ],
-            ),
-          IconButton(
-            tooltip: '更换视频源',
-            iconSize: 18,
-            visualDensity: VisualDensity.compact,
-            onPressed: onPickSource,
-            icon: const Icon(Icons.folder_open_rounded, color: Colors.white),
-          ),
-          IconButton(
-            tooltip: '关闭当前视频',
-            iconSize: 18,
-            visualDensity: VisualDensity.compact,
-            onPressed: onClearSource,
-            icon: const Icon(Icons.close_rounded, color: Colors.white70),
-          ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }

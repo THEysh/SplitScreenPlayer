@@ -176,76 +176,100 @@ class SettingsPage extends ConsumerWidget {
   Future<void> _showAddFavoriteDialog(
     BuildContext context,
     WidgetRef ref,
-  ) async {
-    final urlController = TextEditingController();
-    final titleController = TextEditingController();
-    String? errorText;
-
-    await showDialog<void>(
+  ) {
+    return showDialog<void>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          backgroundColor: const Color(0xFF161B22),
-          title: const Text('添加常用视频源'),
-          content: SizedBox(
-            width: 440,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: urlController,
-                  autofocus: true,
-                  decoration: InputDecoration(
-                    hintText: '视频 URL（https://...）或本地文件路径',
-                    border: const OutlineInputBorder(),
-                    isDense: true,
-                    errorText: errorText,
-                  ),
+      builder: (_) => const _AddFavoriteDialog(),
+    );
+  }
+}
+
+class _AddFavoriteDialog extends ConsumerStatefulWidget {
+  const _AddFavoriteDialog();
+
+  @override
+  ConsumerState<_AddFavoriteDialog> createState() => _AddFavoriteDialogState();
+}
+
+class _AddFavoriteDialogState extends ConsumerState<_AddFavoriteDialog> {
+  final _urlController = TextEditingController();
+  final _titleController = TextEditingController();
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _urlController.dispose();
+    _titleController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final raw = _urlController.text.trim();
+    if (raw.isEmpty) {
+      setState(() => _errorText = '请输入视频地址');
+      return;
+    }
+    final picker = ref.read(mediaPickerProvider);
+    final uri = Uri.tryParse(raw);
+    final item = (uri != null &&
+            (uri.scheme == 'http' || uri.scheme == 'https'))
+        ? picker.fromNetworkUrl(raw, title: _titleController.text)
+        : picker.fromLocalPath(raw, title: _titleController.text);
+    await ref.read(settingsProvider.notifier).addFavoriteSource(item);
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dialogWidth =
+        (MediaQuery.sizeOf(context).width - 40).clamp(260.0, 440.0);
+
+    return AlertDialog(
+      backgroundColor: const Color(0xFF161B22),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+      title: const Text('添加常用视频源'),
+      content: SizedBox(
+        width: dialogWidth,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: _urlController,
+                autofocus: true,
+                decoration: InputDecoration(
+                  hintText: '视频 URL（https://...）或本地文件路径',
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                  errorText: _errorText,
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: titleController,
-                  decoration: const InputDecoration(
-                    hintText: '名称（可选）',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
+                onSubmitted: (_) => _submit(),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _titleController,
+                decoration: const InputDecoration(
+                  hintText: '名称（可选）',
+                  border: OutlineInputBorder(),
+                  isDense: true,
                 ),
-              ],
-            ),
+                onSubmitted: (_) => _submit(),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final raw = urlController.text.trim();
-                if (raw.isEmpty) {
-                  setState(() => errorText = '请输入视频地址');
-                  return;
-                }
-                final picker = ref.read(mediaPickerProvider);
-                final uri = Uri.tryParse(raw);
-                final item = (uri != null &&
-                        (uri.scheme == 'http' || uri.scheme == 'https'))
-                    ? picker.fromNetworkUrl(raw, title: titleController.text)
-                    : picker.fromLocalPath(raw, title: titleController.text);
-                await ref
-                    .read(settingsProvider.notifier)
-                    .addFavoriteSource(item);
-                if (context.mounted) Navigator.of(context).pop();
-              },
-              child: const Text('保存'),
-            ),
-          ],
         ),
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: const Text('保存'),
+        ),
+      ],
     );
-
-    urlController.dispose();
-    titleController.dispose();
   }
 }
 
@@ -276,15 +300,19 @@ class _SectionCard extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 12, 12, 10),
             child: Row(
               children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 8),
                 ?trailing,
               ],
             ),

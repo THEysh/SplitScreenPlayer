@@ -268,100 +268,150 @@ class _VideoPaneState extends ConsumerState<VideoPane> {
     required SlotState slot,
     required bool isActive,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      color: _isFileDraggingOver
-          ? const Color(0xFF102A1E)
-          : const Color(0xFF11161F),
-      child: Center(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Draggable<int>(
-                data: slot.slotId,
-                feedback: Material(
-                  color: Colors.transparent,
-                  child: Chip(
-                    backgroundColor: const Color(0xFF3B82F6),
-                    avatar: const Icon(Icons.drag_indicator, size: 16),
-                    label: Text('拖拽交换：窗口 ${slot.slotId + 1}'),
-                  ),
-                ),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: isActive ? const Color(0xFF3B82F6) : Colors.white12,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.drag_indicator,
-                        size: 14,
-                        color: Colors.white70,
+    final supportsGallery = ref.read(mediaPickerProvider).supportsGallery;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isCompact =
+            constraints.maxWidth < 230 || constraints.maxHeight < 170;
+
+        return Container(
+          padding: EdgeInsets.all(isCompact ? 8 : 16),
+          color: _isFileDraggingOver
+              ? const Color(0xFF102A1E)
+              : const Color(0xFF11161F),
+          child: Center(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Draggable<int>(
+                    data: slot.slotId,
+                    feedback: Material(
+                      color: Colors.transparent,
+                      child: Chip(
+                        backgroundColor: const Color(0xFF3B82F6),
+                        avatar: const Icon(Icons.drag_indicator, size: 16),
+                        label: Text('拖拽交换：窗口 ${slot.slotId + 1}'),
                       ),
-                      const SizedBox(width: 4),
-                      Text(
-                        '窗口 ${slot.slotId + 1}${isActive ? ' · 已激活' : ''}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
+                    ),
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isCompact ? 8 : 10,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color:
+                            isActive ? const Color(0xFF3B82F6) : Colors.white12,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.drag_indicator,
+                            size: 13,
+                            color: Colors.white70,
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            isCompact
+                                ? '窗口 ${slot.slotId + 1}'
+                                : '窗口 ${slot.slotId + 1}${isActive ? ' · 已激活' : ''}',
+                            style: TextStyle(
+                              fontSize: isCompact ? 11 : 12,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (!isCompact) ...[
+                    const SizedBox(height: 12),
+                    Icon(
+                      _isFileDraggingOver
+                          ? Icons.file_download_outlined
+                          : Icons.video_library_outlined,
+                      size: 36,
+                      color: _isFileDraggingOver
+                          ? const Color(0xFF22C55E)
+                          : Colors.white38,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _isFileDraggingOver
+                          ? '松开鼠标即可在此窗口播放'
+                          : '选择视频源或直接拖入本地视频（支持多选加入队列）',
+                      textAlign: TextAlign.center,
+                      style:
+                          const TextStyle(fontSize: 12, color: Colors.white60),
+                    ),
+                  ],
+                  SizedBox(height: isCompact ? 10 : 14),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      if (supportsGallery)
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: isCompact ? 10 : 14,
+                              vertical: isCompact ? 6 : 10,
+                            ),
+                            textStyle: TextStyle(fontSize: isCompact ? 11 : 13),
+                          ),
+                          onPressed: _pickGalleryDirectly,
+                          icon: Icon(
+                            Icons.photo_library_outlined,
+                            size: isCompact ? 15 : 18,
+                          ),
+                          label: Text(isCompact ? '相册' : '相册视频'),
                         ),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isCompact ? 10 : 14,
+                            vertical: isCompact ? 6 : 10,
+                          ),
+                          textStyle: TextStyle(fontSize: isCompact ? 11 : 13),
+                        ),
+                        onPressed: _pickLocalDirectly,
+                        icon: Icon(
+                          Icons.folder_open_rounded,
+                          size: isCompact ? 15 : 18,
+                        ),
+                        label: Text(isCompact ? '文件' : '本地文件'),
+                      ),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isCompact ? 10 : 14,
+                            vertical: isCompact ? 6 : 10,
+                          ),
+                          textStyle: TextStyle(fontSize: isCompact ? 11 : 13),
+                        ),
+                        onPressed: () => _openSourceDialog(focusUrl: true),
+                        icon: Icon(
+                          Icons.link_rounded,
+                          size: isCompact ? 15 : 18,
+                        ),
+                        label: Text(isCompact ? 'URL' : '网络 URL / 收藏'),
                       ),
                     ],
                   ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Icon(
-                _isFileDraggingOver
-                    ? Icons.file_download_outlined
-                    : Icons.video_library_outlined,
-                size: 40,
-                color: _isFileDraggingOver
-                    ? const Color(0xFF22C55E)
-                    : Colors.white38,
-              ),
-              const SizedBox(height: 10),
-              Text(
-                _isFileDraggingOver
-                    ? '松开鼠标即可在此窗口播放'
-                    : '选择视频源或直接拖入本地视频（支持多选加入队列）',
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 13, color: Colors.white60),
-              ),
-              const SizedBox(height: 16),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                alignment: WrapAlignment.center,
-                children: [
-                  if (ref.read(mediaPickerProvider).supportsGallery)
-                    FilledButton.icon(
-                      onPressed: _pickGalleryDirectly,
-                      icon: const Icon(Icons.photo_library_outlined, size: 18),
-                      label: const Text('相册视频'),
-                    ),
-                  FilledButton.icon(
-                    onPressed: _pickLocalDirectly,
-                    icon: const Icon(Icons.folder_open_rounded, size: 18),
-                    label: const Text('本地文件'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => _openSourceDialog(focusUrl: true),
-                    icon: const Icon(Icons.link_rounded, size: 18),
-                    label: const Text('网络 URL / 收藏'),
-                  ),
                 ],
               ),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

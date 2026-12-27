@@ -108,25 +108,31 @@ class _GridDesignerDialogState extends ConsumerState<_GridDesignerDialog> {
   Widget build(BuildContext context) {
     final slots = ref.watch(slotsProvider);
 
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final dialogWidth = (screenWidth - 48).clamp(280.0, 580.0);
+    final screenSize = MediaQuery.sizeOf(context);
+    final dialogWidth = (screenSize.width - 36).clamp(280.0, 580.0);
+    final canvasHeight = (screenSize.height * 0.28).clamp(180.0, 280.0);
 
     return AlertDialog(
       backgroundColor: const Color(0xFF161B22),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+      titlePadding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      contentPadding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
       title: Row(
         children: [
-          const Icon(Icons.grid_on_rounded, color: Color(0xFF3B82F6)),
+          const Icon(Icons.grid_on_rounded, size: 20, color: Color(0xFF3B82F6)),
           const SizedBox(width: 8),
           const Expanded(
             child: Text(
-              '自由网格布局设计器',
+              '自由网格设计器',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
               overflow: TextOverflow.ellipsis,
             ),
           ),
+          const SizedBox(width: 8),
           Text(
             '${_cells.length} 窗',
-            style: const TextStyle(fontSize: 13, color: Colors.white60),
+            style: const TextStyle(fontSize: 12, color: Colors.white60),
           ),
         ],
       ),
@@ -253,7 +259,7 @@ class _GridDesignerDialogState extends ConsumerState<_GridDesignerDialog> {
               const SizedBox(height: 12),
               // 交互式网格画布
               SizedBox(
-                height: 300,
+                height: canvasHeight,
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     const gap = 6.0;
@@ -330,22 +336,26 @@ class _DimensionStepper extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text('$label：', style: const TextStyle(fontSize: 13)),
+        Text('$label：', style: const TextStyle(fontSize: 12)),
         IconButton(
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
           visualDensity: VisualDensity.compact,
           iconSize: 18,
           onPressed: value > 1 ? () => onChanged(value - 1) : null,
           icon: const Icon(Icons.remove_circle_outline),
         ),
         SizedBox(
-          width: 24,
+          width: 20,
           child: Text(
             '$value',
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
           ),
         ),
         IconButton(
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
           visualDensity: VisualDensity.compact,
           iconSize: 18,
           onPressed: value < 4 ? () => onChanged(value + 1) : null,

@@ -38,42 +38,51 @@ class _PlaylistSheet extends ConsumerWidget {
       PlaylistLoopMode.sequentialLoop => Icons.repeat_rounded,
     };
 
+    final sheetHeight =
+        (MediaQuery.sizeOf(context).height * 0.62).clamp(300.0, 480.0);
+
     return SafeArea(
       child: SizedBox(
-        height: 440,
+        height: sheetHeight,
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 12, 8),
+              padding: const EdgeInsets.fromLTRB(14, 12, 8, 8),
               child: Row(
                 children: [
                   const Icon(
                     Icons.queue_music_rounded,
+                    size: 20,
                     color: Color(0xFF3B82F6),
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    '窗口 ${slotId + 1} 播放队列 (${slot.playlist.length})',
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
+                  Expanded(
+                    child: Text(
+                      '窗口 ${slotId + 1} 队列 (${slot.playlist.length})',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(width: 6),
                   OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       visualDensity: VisualDensity.compact,
-                      textStyle: const TextStyle(fontSize: 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      textStyle: const TextStyle(fontSize: 11),
                     ),
                     onPressed: () => slotsNotifier.cycleLoopMode(slotId),
-                    icon: Icon(loopIcon, size: 16),
+                    icon: Icon(loopIcon, size: 15),
                     label: Text(slot.loopMode.label),
                   ),
-                  const SizedBox(width: 4),
                   IconButton(
                     tooltip: '关闭',
+                    visualDensity: VisualDensity.compact,
                     onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close_rounded),
+                    icon: const Icon(Icons.close_rounded, size: 20),
                   ),
                 ],
               ),
