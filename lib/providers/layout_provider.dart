@@ -101,6 +101,15 @@ class LayoutNotifier extends Notifier<LayoutState> {
     state = state.copyWith(clearFullscreen: true);
   }
 
+  void toggleToolbarVisible() {
+    state = state.copyWith(isToolbarVisible: !state.isToolbarVisible);
+  }
+
+  void setToolbarVisible(bool visible) {
+    if (state.isToolbarVisible == visible) return;
+    state = state.copyWith(isToolbarVisible: visible);
+  }
+
   void updateTwoPaneRatio(double ratio) {
     state = state.copyWith(twoPaneSplitRatio: ratio.clamp(0.2, 0.8));
   }

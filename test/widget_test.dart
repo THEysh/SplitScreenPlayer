@@ -287,6 +287,29 @@ void main() {
     expect(find.textContaining('设计网格 (3×3 · 6窗)'), findsOneWidget);
   });
 
+  testWidgets('Top toolbar collapses and restores cleanly', (tester) async {
+    tester.view.physicalSize = const Size(1280, 760);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const ProviderScope(child: SplitScreenPlayerApp()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('SplitScreenPlayer'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('收起顶部工具栏 (T)'));
+    await tester.pumpAndSettle();
+    expect(find.text('展开工具栏'), findsOneWidget);
+    expect(find.text('SplitScreenPlayer'), findsNothing);
+
+    await tester.tap(find.text('展开工具栏'));
+    await tester.pumpAndSettle();
+    expect(find.text('SplitScreenPlayer'), findsOneWidget);
+  });
+
   testWidgets('Workspace switches layouts and opens SettingsPage', (
     tester,
   ) async {

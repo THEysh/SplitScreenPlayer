@@ -71,6 +71,9 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
         const SingleActivator(LogicalKeyboardKey.escape): () {
           layoutNotifier.exitFullscreen();
         },
+        const SingleActivator(LogicalKeyboardKey.keyT): () {
+          layoutNotifier.toggleToolbarVisible();
+        },
         const SingleActivator(LogicalKeyboardKey.digit1): () =>
             activateVisibleIndex(0),
         const SingleActivator(LogicalKeyboardKey.digit2): () =>
@@ -106,28 +109,96 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
         autofocus: true,
         child: Scaffold(
           body: SafeArea(
-            child: Column(
+            child: Stack(
               children: [
-                _TopToolbar(
-                  layout: layout,
-                  audioPolicy: audioPolicy,
-                  onLayoutChanged: layoutNotifier.setLayoutType,
-                  onOpenGridDesigner: () =>
-                      showGridDesignerDialog(context: context, ref: ref),
-                  onAudioPolicyChanged: audioNotifier.setPolicy,
-                  onSoloActive: () =>
-                      slotsNotifier.soloSlot(layout.activeSlotId),
-                  onUnmuteAll: slotsNotifier.unmuteAll,
-                  onExitFullscreen: layoutNotifier.exitFullscreen,
-                  onOpenSettings: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const SettingsPage(),
-                      ),
-                    );
-                  },
+                Column(
+                  children: [
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 180),
+                      switchInCurve: Curves.easeOut,
+                      switchOutCurve: Curves.easeIn,
+                      transitionBuilder: (child, animation) {
+                        return SizeTransition(
+                          sizeFactor: animation,
+                          alignment: Alignment.topCenter,
+                          child: child,
+                        );
+                      },
+                      child: layout.isToolbarVisible
+                          ? _TopToolbar(
+                              key: const ValueKey('top_toolbar_visible'),
+                              layout: layout,
+                              audioPolicy: audioPolicy,
+                              onLayoutChanged: layoutNotifier.setLayoutType,
+                              onOpenGridDesigner: () => showGridDesignerDialog(
+                                context: context,
+                                ref: ref,
+                              ),
+                              onAudioPolicyChanged: audioNotifier.setPolicy,
+                              onSoloActive: () =>
+                                  slotsNotifier.soloSlot(layout.activeSlotId),
+                              onUnmuteAll: slotsNotifier.unmuteAll,
+                              onExitFullscreen: layoutNotifier.exitFullscreen,
+                              onCollapseToolbar:
+                                  layoutNotifier.toggleToolbarVisible,
+                              onOpenSettings: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => const SettingsPage(),
+                                  ),
+                                );
+                              },
+                            )
+                          : const SizedBox.shrink(
+                              key: ValueKey('top_toolbar_hidden'),
+                            ),
+                    ),
+                    const Expanded(child: SplitLayoutView()),
+                  ],
                 ),
-                const Expanded(child: SplitLayoutView()),
+                if (!layout.isToolbarVisible)
+                  Positioned(
+                    top: 6,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: Material(
+                        color: const Color(0xBB131720),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                          side: const BorderSide(color: Color(0xFF334155)),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: layoutNotifier.toggleToolbarVisible,
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 4,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  size: 16,
+                                  color: Colors.white70,
+                                ),
+                                SizedBox(width: 4),
+                                Text(
+                                  '展开工具栏',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: Colors.white70,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -139,6 +210,7 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
 
 class _TopToolbar extends StatelessWidget {
   const _TopToolbar({
+    super.key,
     required this.layout,
     required this.audioPolicy,
     required this.onLayoutChanged,
@@ -147,6 +219,7 @@ class _TopToolbar extends StatelessWidget {
     required this.onSoloActive,
     required this.onUnmuteAll,
     required this.onExitFullscreen,
+    required this.onCollapseToolbar,
     required this.onOpenSettings,
   });
 
@@ -158,6 +231,7 @@ class _TopToolbar extends StatelessWidget {
   final VoidCallback onSoloActive;
   final VoidCallback onUnmuteAll;
   final VoidCallback onExitFullscreen;
+  final VoidCallback onCollapseToolbar;
   final VoidCallback onOpenSettings;
 
   @override
@@ -302,9 +376,16 @@ class _TopToolbar extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 4),
+          IconButton(
+            tooltip: '收起顶部工具栏 (T)',
+            visualDensity: VisualDensity.compact,
+            onPressed: onCollapseToolbar,
+            icon: const Icon(Icons.keyboard_arrow_up_rounded),
+          ),
           IconButton(
             tooltip: '设置与常用视频源',
+            visualDensity: VisualDensity.compact,
             onPressed: onOpenSettings,
             icon: const Icon(Icons.settings_outlined),
           ),

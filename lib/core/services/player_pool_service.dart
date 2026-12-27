@@ -27,7 +27,7 @@ class PlayerPoolService {
 
   bool get _isMobile => !kIsWeb && (Platform.isIOS || Platform.isAndroid);
 
-  /// 按需获取或创建指定槽位的播放器实例（按平台启用硬解与低开销渲染参数）
+  /// 按需获取或创建指定槽位的播放器实例（针对 iOS / Android / 桌面分别调优硬解与渲染）
   PlayerSlotInstance ensureSlot(int slotId) {
     RangeError.checkValueInInterval(slotId, 0, slotCount - 1, 'slotId');
     return _instances.putIfAbsent(slotId, () {
@@ -42,8 +42,8 @@ class PlayerPoolService {
       final platform = player.platform;
       if (platform is NativePlayer) {
         if (!kIsWeb && (Platform.isIOS || Platform.isMacOS)) {
-          // Apple 平台优先强制 VideoToolbox 硬解并开启全编码硬解支持（H.264 / HEVC / VP9）
-          platform.setProperty('hwdec', 'videotoolbox');
+          // Apple 平台优先零拷贝 VideoToolbox 硬解，并限制单路解码线程防止多路争抢发热
+          platform.setProperty('hwdec', 'videotoolbox,videotoolbox-copy');
           platform.setProperty('hwdec-codecs', 'all');
           platform.setProperty('profile', 'fast');
           platform.setProperty('scale', 'bilinear');
@@ -51,13 +51,20 @@ class PlayerPoolService {
           platform.setProperty('dscale', 'bilinear');
           platform.setProperty('framedrop', 'decoder+vo');
           platform.setProperty('vd-lavc-fast', 'yes');
+          platform.setProperty('vd-lavc-threads', '4');
           platform.setProperty('demuxer-max-bytes', '8MiB');
           platform.setProperty('demuxer-max-back-bytes', '2MiB');
         } else if (!kIsWeb && Platform.isAndroid) {
-          platform.setProperty('hwdec', 'mediacodec-copy');
+          // Android 优先零拷贝 MediaCodec Surface 硬解，失败时自动回退 mediacodec-copy
+          platform.setProperty('hwdec', 'mediacodec,mediacodec-copy');
           platform.setProperty('hwdec-codecs', 'all');
           platform.setProperty('profile', 'fast');
+          platform.setProperty('scale', 'bilinear');
+          platform.setProperty('cscale', 'bilinear');
+          platform.setProperty('dscale', 'bilinear');
           platform.setProperty('framedrop', 'decoder+vo');
+          platform.setProperty('vd-lavc-fast', 'yes');
+          platform.setProperty('vd-lavc-threads', '4');
           platform.setProperty('demuxer-max-bytes', '8MiB');
           platform.setProperty('demuxer-max-back-bytes', '2MiB');
         } else {
@@ -72,6 +79,7 @@ class PlayerPoolService {
         player,
         configuration: const VideoControllerConfiguration(
           enableHardwareAcceleration: true,
+          androidAttachSurfaceAfterVideoParameters: false,
         ),
       );
       return PlayerSlotInstance(

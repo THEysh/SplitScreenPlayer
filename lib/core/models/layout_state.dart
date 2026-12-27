@@ -81,6 +81,7 @@ class LayoutState {
     this.slotOrder = kDefaultSlotOrder,
     this.activeSlotId = 0,
     this.fullscreenSlotId,
+    this.isToolbarVisible = true,
     this.twoPaneSplitRatio = 0.5,
     this.primarySplitRatio = 0.65,
     this.secondarySplitRatio = 0.5,
@@ -93,6 +94,7 @@ class LayoutState {
   final List<int> slotOrder;
   final int activeSlotId;
   final int? fullscreenSlotId;
+  final bool isToolbarVisible;
   final double twoPaneSplitRatio;
   final double primarySplitRatio;
   final double secondarySplitRatio;
@@ -121,6 +123,7 @@ class LayoutState {
     int? activeSlotId,
     int? fullscreenSlotId,
     bool clearFullscreen = false,
+    bool? isToolbarVisible,
     double? twoPaneSplitRatio,
     double? primarySplitRatio,
     double? secondarySplitRatio,
@@ -134,6 +137,7 @@ class LayoutState {
       activeSlotId: activeSlotId ?? this.activeSlotId,
       fullscreenSlotId:
           clearFullscreen ? null : (fullscreenSlotId ?? this.fullscreenSlotId),
+      isToolbarVisible: isToolbarVisible ?? this.isToolbarVisible,
       twoPaneSplitRatio: twoPaneSplitRatio ?? this.twoPaneSplitRatio,
       primarySplitRatio: primarySplitRatio ?? this.primarySplitRatio,
       secondarySplitRatio: secondarySplitRatio ?? this.secondarySplitRatio,

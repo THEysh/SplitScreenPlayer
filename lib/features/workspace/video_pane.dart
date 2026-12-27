@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:desktop_drop/desktop_drop.dart';
@@ -32,6 +33,25 @@ class _VideoPaneState extends ConsumerState<VideoPane> {
   bool _isHovered = false;
   bool _isFileDraggingOver = false;
   bool _touchOverlayVisible = true;
+  Timer? _autoHideTimer;
+
+  bool get _isTouchDevice => !kIsWeb && (Platform.isIOS || Platform.isAndroid);
+
+  @override
+  void dispose() {
+    _autoHideTimer?.cancel();
+    super.dispose();
+  }
+
+  void _scheduleAutoHideIfMobile() {
+    if (!_isTouchDevice) return;
+    _autoHideTimer?.cancel();
+    _autoHideTimer = Timer(const Duration(milliseconds: 3500), () {
+      if (mounted && _touchOverlayVisible) {
+        setState(() => _touchOverlayVisible = false);
+      }
+    });
+  }
 
   Future<void> _openSourceDialog({
     bool focusUrl = false,
@@ -116,6 +136,11 @@ class _VideoPaneState extends ConsumerState<VideoPane> {
             ref.read(layoutProvider.notifier).setActiveSlot(widget.slotId);
             if (slot.hasMedia) {
               setState(() => _touchOverlayVisible = !_touchOverlayVisible);
+              if (_touchOverlayVisible) {
+                _scheduleAutoHideIfMobile();
+              } else {
+                _autoHideTimer?.cancel();
+              }
             }
           },
           onDoubleTap: () {
