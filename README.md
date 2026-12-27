@@ -1,17 +1,41 @@
-# split_screen_player
+# SplitScreenPlayer v1.0.0
 
-A new Flutter project.
+跨端多视频分屏与自由网格播放器，基于 **Flutter 3.x + `media_kit` (libmpv) + Riverpod 3** 构建，支持 **Windows、macOS、iOS、Android**。
 
-## Getting Started
+## 核心特性
 
-This project is a starting point for a Flutter application.
+- **无损切布局与常驻槽位池**：最多支持 16 路按需懒加载播放器（`PlayerPoolService`），切换布局、交换窗口位置、单独全屏时不销毁纹理、不重置进度。
+- **多样化布局 + 自由网格设计器**：
+  - 内置 `2窗分屏`、`3窗等分`、`3窗主从`（支持拖拽分割条调比例、双击重置）；
+  - 内置可视化 **自由网格设计器**：支持 `1×1 ~ 4×4` 任意行列、常用预设模板（`2×2`、`2×3`、`3×3`、`1大+5小`、`1大+7小`、`4×4`）以及**点击两格自由合并跨行/跨列大窗与一键拆分**。
+- **独立视频源与播放队列**：每窗口独立加载本地视频（支持多选/桌面拖放）、系统相册（iOS/Android）、网络 URL（MP4/MKV/HLS）及常用收藏源；支持顺序播放、单曲循环、列表循环与自动连播。
+- **多路音频混音策略**：支持「全部出声」与「仅激活窗口出声」实时切换、一键静音其他窗口（Solo）与每窗独立音量/静音。
+- **完整播放器能力**：局部节流进度条、倍速播放（`0.5x ~ 2.0x`）、画面比例适配（适应/裁剪/拉伸）、内嵌字幕轨切换与外挂字幕（`.srt`/`.ass`/`.vtt`）、单窗视频帧截图保存。
+- **沉浸式观影与持久化**：顶部工具栏一键收起/展开（快捷键 `T`）、后台/切屏播放策略、防息屏常亮、记住上次布局与播放源。
 
-A few resources to get you started if this is your first Flutter project:
+## 桌面快捷键（作用于当前激活窗口）
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+| 按键 | 功能 |
+| :--- | :--- |
+| `Space` | 播放 / 暂停 |
+| `1` ~ `9` | 切换当前可见的第 1~9 个激活窗口 |
+| `M` | 静音 / 取消静音 |
+| `F` / `Esc` | 单独全屏 / 退出全屏 |
+| `T` | 收起 / 展开顶部工具栏 |
+| `←` / `→` | 快退 / 快进 5 秒 |
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## 构建与运行
+
+```bash
+# 获取依赖
+flutter pub get
+
+# 运行静态分析与测试
+flutter analyze
+flutter test
+
+# 构建 Windows Release 正式版
+flutter build windows --release
+```
+
+iOS 云端自动打包与 Sideloadly / TestFlight 安装说明见 [docs/ios_ci_guide.md](docs/ios_ci_guide.md)。
