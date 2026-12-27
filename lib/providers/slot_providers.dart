@@ -500,7 +500,13 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
     final player = instance.player;
     _subscriptions[slotId] = [
       player.stream.playing.listen((playing) {
-        _updateSlot(slotId, (slot) => slot.copyWith(isPlaying: playing));
+        _updateSlot(
+          slotId,
+          (slot) => slot.copyWith(
+            isPlaying: playing,
+            clearError: playing,
+          ),
+        );
         _syncWakelock();
       }),
       player.stream.buffering.listen((buffering) {
@@ -528,15 +534,20 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
         _onPlaybackCompleted(slotId);
       }),
       player.stream.error.listen((error) {
-        if (error.isNotEmpty) {
-          _updateSlot(
-            slotId,
-            (slot) => slot.copyWith(
-              errorMessage: error,
-              isBuffering: false,
-            ),
-          );
+        final lower = error.toLowerCase();
+        // 忽略 libmpv 打开大体积网络 MKV 时的非致命日志，避免误遮挡正常播放的画面
+        if (error.isEmpty ||
+            lower.contains('failed to create file cache') ||
+            lower.contains('property not found')) {
+          return;
         }
+        _updateSlot(
+          slotId,
+          (slot) => slot.copyWith(
+            errorMessage: error,
+            isBuffering: false,
+          ),
+        );
       }),
     ];
   }

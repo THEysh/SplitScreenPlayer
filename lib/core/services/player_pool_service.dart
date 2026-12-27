@@ -73,6 +73,13 @@ class PlayerPoolService {
           platform.setProperty('framedrop', 'vo');
         }
         platform.setProperty('video-sync', 'audio');
+        // 兼容 Jellyfin / HTTP 1.0 Connection: close 直链，避免大文件 MKV 断流与文件缓存警告
+        platform.setProperty('cache', 'yes');
+        platform.setProperty('network-timeout', '15');
+        platform.setProperty(
+          'demuxer-lavf-o',
+          'reconnect=1,reconnect_streamed=1,reconnect_delay_max=3,multiple_requests=0',
+        );
       }
 
       final controller = VideoController(

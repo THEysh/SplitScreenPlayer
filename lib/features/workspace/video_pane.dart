@@ -97,14 +97,6 @@ class _VideoPaneState extends ConsumerState<VideoPane> {
     }
   }
 
-  Future<void> _pickGalleryDirectly() async {
-    ref.read(layoutProvider.notifier).setActiveSlot(widget.slotId);
-    final item = await ref.read(mediaPickerProvider).pickGalleryVideo();
-    if (item != null && mounted) {
-      await ref.read(slotsProvider.notifier).openMedia(widget.slotId, item);
-    }
-  }
-
   void _openPlaylistSheet() {
     ref.read(layoutProvider.notifier).setActiveSlot(widget.slotId);
     showPlaylistSheet(context: context, slotId: widget.slotId);
@@ -268,8 +260,6 @@ class _VideoPaneState extends ConsumerState<VideoPane> {
     required SlotState slot,
     required bool isActive,
   }) {
-    final supportsGallery = ref.read(mediaPickerProvider).supportsGallery;
-
     return LayoutBuilder(
       builder: (context, constraints) {
         final isCompact =
@@ -355,23 +345,6 @@ class _VideoPaneState extends ConsumerState<VideoPane> {
                     runSpacing: 6,
                     alignment: WrapAlignment.center,
                     children: [
-                      if (supportsGallery)
-                        FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: EdgeInsets.symmetric(
-                              horizontal: isCompact ? 10 : 14,
-                              vertical: isCompact ? 6 : 10,
-                            ),
-                            textStyle: TextStyle(fontSize: isCompact ? 11 : 13),
-                          ),
-                          onPressed: _pickGalleryDirectly,
-                          icon: Icon(
-                            Icons.photo_library_outlined,
-                            size: isCompact ? 15 : 18,
-                          ),
-                          label: Text(isCompact ? '相册' : '相册视频'),
-                        ),
                       FilledButton.icon(
                         style: FilledButton.styleFrom(
                           visualDensity: VisualDensity.compact,

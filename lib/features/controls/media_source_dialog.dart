@@ -93,32 +93,15 @@ class _MediaSourceDialogState extends ConsumerState<_MediaSourceDialog> {
     }
   }
 
-  Future<void> _pickGalleryVideo() async {
-    setState(() {
-      _isPicking = true;
-      _errorText = null;
-    });
-    try {
-      final item = await ref.read(mediaPickerProvider).pickGalleryVideo();
-      if (!mounted) return;
-      if (item != null) {
-        Navigator.of(context).pop(item);
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _errorText = '读取相册视频失败：$e');
-    } finally {
-      if (mounted) {
-        setState(() => _isPicking = false);
-      }
-    }
-  }
-
   Future<void> _submitUrl() async {
-    final raw = _urlController.text.trim();
+    // 自动清洗粘贴时可能附带的引号、首尾空格与换行符
+    final raw = _urlController.text
+        .trim()
+        .replaceAll(RegExp(r'^[\s"“”' "'" r']+|[\s"“”' "'" r']+$'), '')
+        .replaceAll(RegExp(r'[\r\n]+'), '');
     final uri = Uri.tryParse(raw);
     if (raw.isEmpty || uri == null || !uri.hasScheme) {
-      setState(() => _errorText = '请输入有效的视频链接（例如 https://...）');
+      setState(() => _errorText = '请输入有效的视频链接（例如 http:// 或 https://...）');
       return;
     }
     final item = ref.read(mediaPickerProvider).fromNetworkUrl(
@@ -135,7 +118,6 @@ class _MediaSourceDialogState extends ConsumerState<_MediaSourceDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final picker = ref.read(mediaPickerProvider);
     final favorites = ref.watch(
       settingsProvider.select((s) => s.favoriteSources),
     );
@@ -167,12 +149,6 @@ class _MediaSourceDialogState extends ConsumerState<_MediaSourceDialog> {
                     icon: const Icon(Icons.folder_open_rounded),
                     label: const Text('选择本地视频文件'),
                   ),
-                  if (picker.supportsGallery)
-                    OutlinedButton.icon(
-                      onPressed: _isPicking ? null : _pickGalleryVideo,
-                      icon: const Icon(Icons.photo_library_outlined),
-                      label: const Text('从相册选择'),
-                    ),
                 ],
               ),
               if (favorites.isNotEmpty) ...[
