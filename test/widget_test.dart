@@ -1,0 +1,321 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:split_screen_player/app.dart';
+import 'package:split_screen_player/core/models/app_settings.dart';
+import 'package:split_screen_player/core/models/grid_cell_spec.dart';
+import 'package:split_screen_player/core/models/layout_state.dart';
+import 'package:split_screen_player/core/models/media_item.dart';
+import 'package:split_screen_player/core/models/slot_state.dart';
+import 'package:split_screen_player/core/services/storage_service.dart';
+import 'package:split_screen_player/core/utils/time_formatter.dart';
+import 'package:split_screen_player/providers/layout_provider.dart';
+import 'package:split_screen_player/providers/slot_providers.dart';
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  group('formatDuration', () {
+    test('formats minutes and seconds', () {
+      expect(formatDuration(Duration.zero), '00:00');
+      expect(formatDuration(const Duration(seconds: 65)), '01:05');
+    });
+
+    test('formats hours when >= 1 hour', () {
+      expect(
+        formatDuration(const Duration(hours: 1, minutes: 2, seconds: 3)),
+        '01:02:03',
+      );
+    });
+  });
+
+  group('calculateEffectiveVolume', () {
+    test('allActive respects per-slot mute and userVolume', () {
+      const slot0 = SlotState(slotId: 0, userVolume: 80, isMuted: false);
+      const slot1 = SlotState(slotId: 1, userVolume: 60, isMuted: true);
+
+      expect(
+        calculateEffectiveVolume(
+          slot: slot0,
+          audioPolicy: AudioPolicy.allActive,
+          activeSlotId: 1,
+        ),
+        80.0,
+      );
+      expect(
+        calculateEffectiveVolume(
+          slot: slot1,
+          audioPolicy: AudioPolicy.allActive,
+          activeSlotId: 1,
+        ),
+        0.0,
+      );
+    });
+
+    test('activeOnly mutes non-active slots without altering userVolume', () {
+      const slot0 = SlotState(slotId: 0, userVolume: 75, isMuted: false);
+      const slot1 = SlotState(slotId: 1, userVolume: 90, isMuted: false);
+
+      expect(
+        calculateEffectiveVolume(
+          slot: slot0,
+          audioPolicy: AudioPolicy.activeOnly,
+          activeSlotId: 0,
+        ),
+        75.0,
+      );
+      expect(
+        calculateEffectiveVolume(
+          slot: slot1,
+          audioPolicy: AudioPolicy.activeOnly,
+          activeSlotId: 0,
+        ),
+        0.0,
+      );
+    });
+  });
+
+  group('resolveNextIndexAfterCompletion', () {
+    const items = [
+      MediaItem(
+        id: '1',
+        title: 'A',
+        uri: 'https://example.com/a.mp4',
+        sourceType: MediaSourceType.networkUrl,
+      ),
+      MediaItem(
+        id: '2',
+        title: 'B',
+        uri: 'https://example.com/b.mp4',
+        sourceType: MediaSourceType.networkUrl,
+      ),
+    ];
+
+    test('single repeats current index', () {
+      const slot = SlotState(
+        slotId: 0,
+        playlist: items,
+        currentIndex: 0,
+        loopMode: PlaylistLoopMode.single,
+      );
+      expect(resolveNextIndexAfterCompletion(slot), 0);
+    });
+
+    test('sequentialLoop wraps around to index 0', () {
+      const slot = SlotState(
+        slotId: 0,
+        playlist: items,
+        currentIndex: 1,
+        loopMode: PlaylistLoopMode.sequentialLoop,
+      );
+      expect(resolveNextIndexAfterCompletion(slot), 0);
+    });
+
+    test('none stops at end of playlist', () {
+      const slotMiddle = SlotState(
+        slotId: 0,
+        playlist: items,
+        currentIndex: 0,
+        loopMode: PlaylistLoopMode.none,
+      );
+      const slotEnd = SlotState(
+        slotId: 0,
+        playlist: items,
+        currentIndex: 1,
+        loopMode: PlaylistLoopMode.none,
+      );
+      expect(resolveNextIndexAfterCompletion(slotMiddle), 1);
+      expect(resolveNextIndexAfterCompletion(slotEnd), isNull);
+    });
+  });
+
+  group('LayoutNotifier', () {
+    test('switches layouts, swaps slots, clamps split ratios, and toggles fullscreen', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final notifier = container.read(layoutProvider.notifier);
+      notifier.setLayoutType(SplitLayoutType.threeEqual);
+      notifier.setActiveSlot(2);
+      expect(container.read(layoutProvider).activeSlotId, 2);
+
+      notifier.setLayoutType(SplitLayoutType.twoEqual);
+      expect(container.read(layoutProvider).activeSlotId, 0);
+      expect(container.read(layoutProvider).visibleSlotIds, [0, 1]);
+
+      notifier.makeMasterSlot(2);
+      expect(container.read(layoutProvider).slotOrder.first, 2);
+
+      notifier.updatePrimaryRatio(0.95);
+      expect(container.read(layoutProvider).primarySplitRatio, 0.8);
+      notifier.resetSplitRatios();
+      expect(container.read(layoutProvider).primarySplitRatio, 0.65);
+
+      notifier.toggleFullscreen(1);
+      expect(container.read(layoutProvider).visibleSlotIds, [1]);
+      notifier.exitFullscreen();
+      expect(container.read(layoutProvider).fullscreenSlotId, isNull);
+    });
+  });
+
+  group('StorageService', () {
+    test('persists and restores AppSettings and SavedSessionSnapshot', () async {
+      final storage = StorageService();
+      const fav = MediaItem(
+        id: 'fav-1',
+        title: 'Sample',
+        uri: 'https://example.com/sample.mp4',
+        sourceType: MediaSourceType.networkUrl,
+      );
+
+      await storage.saveSettings(
+        const AppSettings(
+          defaultLayout: SplitLayoutType.masterDetail,
+          defaultAudioPolicy: AudioPolicy.activeOnly,
+          backgroundPolicy: BackgroundPolicy.keepPlaying,
+          rememberLastSession: true,
+          favoriteSources: [fav],
+        ),
+      );
+
+      final loaded = await storage.loadSettings();
+      expect(loaded.defaultLayout, SplitLayoutType.masterDetail);
+      expect(loaded.defaultAudioPolicy, AudioPolicy.activeOnly);
+      expect(loaded.backgroundPolicy, BackgroundPolicy.keepPlaying);
+      expect(loaded.favoriteSources, [fav]);
+
+      await storage.saveSession(
+        const SavedSessionSnapshot(
+          layoutType: SplitLayoutType.masterDetail,
+          slotOrder: [1, 0, 2],
+          twoPaneSplitRatio: 0.4,
+          primarySplitRatio: 0.7,
+          secondarySplitRatio: 0.45,
+          slots: [
+            SavedSlotSnapshot(
+              slotId: 0,
+              playlist: [fav],
+              currentIndex: 0,
+              loopMode: PlaylistLoopMode.sequentialLoop,
+              userVolume: 85,
+              isMuted: false,
+            ),
+          ],
+        ),
+      );
+
+      final session = await storage.loadSession();
+      expect(session, isNotNull);
+      expect(session!.slotOrder.take(3).toList(), [1, 0, 2]);
+      expect(session.primarySplitRatio, 0.7);
+      expect(session.slots.first.playlist.first.uri, fav.uri);
+    });
+  });
+
+  group('GridCellSpec', () {
+    test('generates uniform grid, merges region, and splits back', () {
+      final base = GridCellSpec.uniform(rows: 3, columns: 3);
+      expect(base.length, 9);
+
+      final merged = GridCellSpec.mergeRegion(
+        currentCells: base,
+        rows: 3,
+        columns: 3,
+        startRow: 0,
+        startCol: 0,
+        endRow: 1,
+        endCol: 1,
+      );
+      expect(merged.length, 6);
+      final bigCell = merged.firstWhere((c) => c.row == 0 && c.col == 0);
+      expect(bigCell.rowSpan, 2);
+      expect(bigCell.colSpan, 2);
+
+      final split = GridCellSpec.splitCell(
+        currentCells: merged,
+        targetSlotId: bigCell.slotId,
+      );
+      expect(split.length, 9);
+    });
+
+    test('LayoutNotifier applies custom grid and swaps grid cells', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final cells = GridCellSpec.uniform(rows: 2, columns: 2);
+      final notifier = container.read(layoutProvider.notifier);
+      notifier.applyCustomGrid(rows: 2, columns: 2, cells: cells);
+
+      expect(container.read(layoutProvider).layoutType, SplitLayoutType.customGrid);
+      expect(container.read(layoutProvider).visibleSlotIds, [0, 1, 2, 3]);
+
+      notifier.swapSlots(0, 3);
+      expect(container.read(layoutProvider).visibleSlotIds, [3, 1, 2, 0]);
+    });
+  });
+
+  testWidgets('Workspace switches to customGrid and applies designer preset', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 760);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const ProviderScope(child: SplitScreenPlayerApp()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('自由网格'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('设计网格 (2×2 · 4窗)'), findsOneWidget);
+    expect(find.textContaining('窗口 4'), findsWidgets);
+
+    await tester.tap(find.textContaining('设计网格'));
+    await tester.pumpAndSettle();
+    expect(find.text('自由网格布局设计器'), findsOneWidget);
+
+    await tester.tap(find.text('1大+5小 (3×3)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('应用网格布局'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('设计网格 (3×3 · 6窗)'), findsOneWidget);
+  });
+
+  testWidgets('Workspace switches layouts and opens SettingsPage', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 760);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const ProviderScope(child: SplitScreenPlayerApp()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('SplitScreenPlayer'), findsOneWidget);
+    expect(find.textContaining('窗口 1'), findsWidgets);
+    expect(find.textContaining('窗口 2'), findsWidgets);
+    expect(find.textContaining('窗口 3'), findsNothing);
+
+    await tester.tap(find.text('3窗等分'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('窗口 3'), findsWidgets);
+
+    await tester.tap(find.text('3窗主从'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('窗口 3'), findsWidgets);
+
+    await tester.tap(find.byTooltip('设置与常用视频源'));
+    await tester.pumpAndSettle();
+    expect(find.text('设置与偏好'), findsOneWidget);
+    expect(find.text('后台 / 切屏播放策略'), findsOneWidget);
+  });
+}

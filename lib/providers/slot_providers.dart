@@ -1,0 +1,655 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+
+import '../core/models/app_settings.dart';
+import '../core/models/layout_state.dart';
+import '../core/models/media_item.dart';
+import '../core/models/slot_state.dart';
+import '../core/services/player_pool_service.dart';
+import 'layout_provider.dart';
+import 'settings_provider.dart';
+
+/// 计算指定槽位实际下发给 libmpv 的音量值（0.0 ~ 100.0）
+double calculateEffectiveVolume({
+  required SlotState slot,
+  required AudioPolicy audioPolicy,
+  required int activeSlotId,
+}) {
+  if (audioPolicy == AudioPolicy.activeOnly && slot.slotId != activeSlotId) {
+    return 0.0;
+  }
+  if (slot.isMuted) {
+    return 0.0;
+  }
+  return slot.userVolume.clamp(0.0, 100.0);
+}
+
+/// 播放完成时计算下一首目标索引；返回 null 表示播完停止，返回 currentIndex 表示重播当前项
+int? resolveNextIndexAfterCompletion(SlotState slot) {
+  if (slot.playlist.isEmpty || slot.currentIndex < 0) return null;
+  return switch (slot.loopMode) {
+    PlaylistLoopMode.single => slot.currentIndex,
+    PlaylistLoopMode.sequentialLoop =>
+      (slot.currentIndex + 1) % slot.playlist.length,
+    PlaylistLoopMode.none =>
+      slot.currentIndex + 1 < slot.playlist.length ? slot.currentIndex + 1 : null,
+  };
+}
+
+/// 统一管理 3 个固定槽位的播放状态、队列调度、字幕/倍速/截图、事件订阅与多路音频混音
+class SlotsNotifier extends Notifier<List<SlotState>> {
+  final Map<int, List<StreamSubscription<dynamic>>> _subscriptions = {};
+  Timer? _sessionSaveTimer;
+  bool _initialized = false;
+
+  @override
+  List<SlotState> build() {
+    ref.onDispose(() {
+      _sessionSaveTimer?.cancel();
+      _cancelAllSubscriptions();
+    });
+
+    // 音频策略切换时，立即重新计算并下发所有槽位音量
+    ref.listen<AudioPolicy>(audioPolicyProvider, (_, _) {
+      _syncAllVolumes();
+    });
+
+    // 激活窗口或布局变更时，同步音频、自动暂停不再可见的槽位（保留进度）并持久化会话
+    ref.listen<LayoutState>(layoutProvider, (previous, next) {
+      if (previous?.activeSlotId != next.activeSlotId) {
+        _syncAllVolumes();
+      }
+      if (previous != null &&
+          (previous.layoutType != next.layoutType ||
+              previous.gridCells != next.gridCells)) {
+        final nextVisible = next.visibleSlotIds.toSet();
+        for (final prevSlot in previous.visibleSlotIds) {
+          if (!nextVisible.contains(prevSlot)) {
+            pause(prevSlot);
+          }
+        }
+      }
+      _scheduleSessionSave();
+    });
+
+    return List<SlotState>.unmodifiable(
+      List<SlotState>.generate(
+        PlayerPoolService.slotCount,
+        (index) => SlotState(slotId: index),
+      ),
+    );
+  }
+
+  PlayerPoolService get _pool => ref.read(playerPoolProvider);
+
+  /// 应用启动时加载设置与上次会话（只恢复列表与暂停态，不自动外放声音）
+  Future<void> initializeFromStorage() async {
+    if (_initialized) return;
+    _initialized = true;
+
+    final settings =
+        await ref.read(settingsProvider.notifier).loadFromStorage();
+    final layoutNotifier = ref.read(layoutProvider.notifier);
+
+    if (!settings.rememberLastSession) {
+      layoutNotifier.setLayoutType(settings.defaultLayout);
+      return;
+    }
+
+    final snapshot = await ref.read(storageServiceProvider).loadSession();
+    if (snapshot == null) {
+      layoutNotifier.setLayoutType(settings.defaultLayout);
+      return;
+    }
+
+    layoutNotifier.restoreFromSession(snapshot);
+
+    for (final saved in snapshot.slots) {
+      if (saved.slotId < 0 || saved.slotId >= PlayerPoolService.slotCount) {
+        continue;
+      }
+      final validItems = saved.playlist.where((item) {
+        if (item.sourceType == MediaSourceType.localFile ||
+            item.sourceType == MediaSourceType.gallery) {
+          return File(item.uri).existsSync();
+        }
+        return item.uri.isNotEmpty;
+      }).toList(growable: false);
+
+      final nextIndex = validItems.isEmpty
+          ? -1
+          : saved.currentIndex.clamp(0, validItems.length - 1);
+
+      _updateSlot(
+        saved.slotId,
+        (slot) => slot.copyWith(
+          playlist: validItems,
+          currentIndex: nextIndex,
+          loopMode: saved.loopMode,
+          userVolume: saved.userVolume,
+          isMuted: saved.isMuted,
+        ),
+      );
+
+      if (nextIndex >= 0) {
+        final item = validItems[nextIndex];
+        final instance = _pool.ensureSlot(saved.slotId);
+        _bindPlayerStreamsIfNeeded(saved.slotId, instance);
+        await _applyEffectiveVolume(saved.slotId);
+        await instance.player.open(Media(item.uri), play: false);
+      }
+    }
+  }
+
+  /// 为指定槽位替换并播放新视频源
+  Future<void> openMedia(int slotId, MediaItem item) async {
+    await _openAtIndex(
+      slotId: slotId,
+      playlist: [item],
+      index: 0,
+      autoPlay: true,
+    );
+  }
+
+  /// 向指定槽位的播放队列追加一个或多个视频
+  Future<void> enqueueMedia(
+    int slotId,
+    List<MediaItem> items, {
+    bool playIfEmpty = true,
+  }) async {
+    if (items.isEmpty) return;
+    final slot = state[slotId];
+    final nextList = List<MediaItem>.unmodifiable([...slot.playlist, ...items]);
+
+    if (!slot.hasMedia && playIfEmpty) {
+      await _openAtIndex(
+        slotId: slotId,
+        playlist: nextList,
+        index: 0,
+        autoPlay: true,
+      );
+    } else {
+      _updateSlot(slotId, (s) => s.copyWith(playlist: nextList));
+      _scheduleSessionSave();
+    }
+  }
+
+  /// 切换到队列中的指定索引
+  Future<void> playIndex(int slotId, int index) async {
+    final slot = state[slotId];
+    if (index < 0 || index >= slot.playlist.length) return;
+    await _openAtIndex(
+      slotId: slotId,
+      playlist: slot.playlist,
+      index: index,
+      autoPlay: true,
+    );
+  }
+
+  /// 播放队列中的下一个视频
+  Future<void> playNext(int slotId) async {
+    final slot = state[slotId];
+    if (slot.playlist.isEmpty) return;
+    if (slot.currentIndex + 1 < slot.playlist.length) {
+      await playIndex(slotId, slot.currentIndex + 1);
+    } else if (slot.loopMode == PlaylistLoopMode.sequentialLoop) {
+      await playIndex(slotId, 0);
+    }
+  }
+
+  /// 播放队列中的上一个视频
+  Future<void> playPrevious(int slotId) async {
+    final slot = state[slotId];
+    if (slot.playlist.isEmpty) return;
+    if (slot.currentIndex > 0) {
+      await playIndex(slotId, slot.currentIndex - 1);
+    } else if (slot.loopMode == PlaylistLoopMode.sequentialLoop) {
+      await playIndex(slotId, slot.playlist.length - 1);
+    }
+  }
+
+  /// 从队列中移除指定项
+  Future<void> removeFromPlaylist(int slotId, int index) async {
+    final slot = state[slotId];
+    if (index < 0 || index >= slot.playlist.length) return;
+
+    final nextList = List<MediaItem>.from(slot.playlist)..removeAt(index);
+    if (nextList.isEmpty) {
+      await clearSlot(slotId);
+      return;
+    }
+
+    if (index == slot.currentIndex) {
+      final nextIndex = index.clamp(0, nextList.length - 1);
+      await _openAtIndex(
+        slotId: slotId,
+        playlist: List<MediaItem>.unmodifiable(nextList),
+        index: nextIndex,
+        autoPlay: slot.isPlaying,
+      );
+    } else {
+      final adjustedIndex =
+          index < slot.currentIndex ? slot.currentIndex - 1 : slot.currentIndex;
+      _updateSlot(
+        slotId,
+        (s) => s.copyWith(
+          playlist: List<MediaItem>.unmodifiable(nextList),
+          currentIndex: adjustedIndex,
+        ),
+      );
+      _scheduleSessionSave();
+    }
+  }
+
+  void cycleLoopMode(int slotId) {
+    _updateSlot(slotId, (slot) => slot.copyWith(loopMode: slot.loopMode.next));
+    _scheduleSessionSave();
+  }
+
+  void setLoopMode(int slotId, PlaylistLoopMode mode) {
+    _updateSlot(slotId, (slot) => slot.copyWith(loopMode: mode));
+    _scheduleSessionSave();
+  }
+
+  Future<void> playOrPause(int slotId) async {
+    final slot = state[slotId];
+    if (!slot.hasMedia) return;
+    final instance = _pool.getSlotOrNull(slotId);
+    if (instance == null) return;
+    await instance.player.playOrPause();
+  }
+
+  Future<void> play(int slotId) async {
+    final instance = _pool.getSlotOrNull(slotId);
+    if (instance == null || !state[slotId].hasMedia) return;
+    await instance.player.play();
+  }
+
+  Future<void> pause(int slotId) async {
+    final instance = _pool.getSlotOrNull(slotId);
+    if (instance == null) return;
+    await instance.player.pause();
+  }
+
+  Future<void> pauseAll() async {
+    for (var i = 0; i < state.length; i++) {
+      await pause(i);
+    }
+  }
+
+  /// 响应 App 切后台策略
+  Future<void> handleAppPaused() async {
+    final bgPolicy = ref.read(settingsProvider).backgroundPolicy;
+    if (bgPolicy == BackgroundPolicy.pauseAll) {
+      await pauseAll();
+    }
+  }
+
+  Future<void> seek(int slotId, Duration position) async {
+    final instance = _pool.getSlotOrNull(slotId);
+    if (instance == null || !state[slotId].hasMedia) return;
+    final duration = instance.player.state.duration;
+    final clamped = position < Duration.zero
+        ? Duration.zero
+        : (duration > Duration.zero && position > duration
+            ? duration
+            : position);
+    await instance.player.seek(clamped);
+  }
+
+  Future<void> seekRelative(int slotId, Duration delta) async {
+    final instance = _pool.getSlotOrNull(slotId);
+    if (instance == null || !state[slotId].hasMedia) return;
+    final current = instance.player.state.position;
+    await seek(slotId, current + delta);
+  }
+
+  /// 调节倍速（0.5x ~ 2.0x）
+  Future<void> setPlaybackRate(int slotId, double rate) async {
+    final clamped = rate.clamp(0.25, 3.0);
+    _updateSlot(slotId, (slot) => slot.copyWith(playbackRate: clamped));
+    final instance = _pool.getSlotOrNull(slotId);
+    if (instance != null) {
+      await instance.player.setRate(clamped);
+    }
+  }
+
+  /// 切换画面比例适配（适应 / 裁剪 / 拉伸）
+  void cycleAspectFit(int slotId) {
+    _updateSlot(slotId, (slot) => slot.copyWith(fit: slot.fit.next));
+  }
+
+  void setAspectFit(int slotId, VideoAspectFit fit) {
+    _updateSlot(slotId, (slot) => slot.copyWith(fit: fit));
+  }
+
+  /// 选择内嵌字幕轨
+  Future<void> selectSubtitleTrack(int slotId, SubtitleTrack track) async {
+    final instance = _pool.getSlotOrNull(slotId);
+    if (instance == null) return;
+    await instance.player.setSubtitleTrack(track);
+    _updateSlot(
+      slotId,
+      (slot) => slot.copyWith(
+        activeSubtitleTrack: track,
+        clearExternalSubtitle: true,
+      ),
+    );
+  }
+
+  /// 关闭字幕
+  Future<void> disableSubtitle(int slotId) async {
+    final instance = _pool.getSlotOrNull(slotId);
+    if (instance == null) return;
+    await instance.player.setSubtitleTrack(SubtitleTrack.no());
+    _updateSlot(
+      slotId,
+      (slot) => slot.copyWith(
+        clearActiveSubtitle: true,
+        clearExternalSubtitle: true,
+      ),
+    );
+  }
+
+  /// 加载外挂字幕文件（.srt / .ass / .vtt 等）
+  Future<void> loadExternalSubtitle(
+    int slotId,
+    String path,
+    String displayName,
+  ) async {
+    final instance = _pool.getSlotOrNull(slotId);
+    if (instance == null) return;
+    final track = SubtitleTrack.uri(path, title: displayName);
+    await instance.player.setSubtitleTrack(track);
+    _updateSlot(
+      slotId,
+      (slot) => slot.copyWith(
+        activeSubtitleTrack: track,
+        externalSubtitleName: displayName,
+      ),
+    );
+  }
+
+  /// 对指定窗口执行视频帧截图并保存为 PNG 文件，返回保存路径
+  Future<String?> captureScreenshot(int slotId) async {
+    final instance = _pool.getSlotOrNull(slotId);
+    if (instance == null || !state[slotId].hasMedia) return null;
+    final bytes = await instance.player.screenshot();
+    if (bytes == null || bytes.isEmpty) return null;
+
+    final dir = _resolveScreenshotDirectory();
+    if (!dir.existsSync()) {
+      dir.createSync(recursive: true);
+    }
+    final ts = DateTime.now()
+        .toIso8601String()
+        .replaceAll(':', '-')
+        .replaceAll('.', '-');
+    final file = File(
+      '${dir.path}${Platform.pathSeparator}slot${slotId + 1}_$ts.png',
+    );
+    await file.writeAsBytes(bytes, flush: true);
+    return file.path;
+  }
+
+  /// 调节单个窗口的独立音量（0 ~ 100）
+  Future<void> setVolume(int slotId, double volume) async {
+    final clamped = volume.clamp(0.0, 100.0);
+    _updateSlot(
+      slotId,
+      (slot) => slot.copyWith(
+        userVolume: clamped,
+        isMuted: clamped == 0.0,
+      ),
+    );
+    await _applyEffectiveVolume(slotId);
+    _scheduleSessionSave();
+  }
+
+  /// 切换单个窗口的独立静音状态
+  Future<void> toggleMute(int slotId) async {
+    _updateSlot(
+      slotId,
+      (slot) => slot.copyWith(isMuted: !slot.isMuted),
+    );
+    await _applyEffectiveVolume(slotId);
+    _scheduleSessionSave();
+  }
+
+  /// 一键静音其他窗口（Solo 当前激活窗口）
+  Future<void> soloSlot(int targetSlotId) async {
+    state = List<SlotState>.unmodifiable([
+      for (final slot in state)
+        slot.copyWith(isMuted: slot.slotId != targetSlotId),
+    ]);
+    await _syncAllVolumes();
+    _scheduleSessionSave();
+  }
+
+  /// 取消所有窗口静音
+  Future<void> unmuteAll() async {
+    state = List<SlotState>.unmodifiable([
+      for (final slot in state) slot.copyWith(isMuted: false),
+    ]);
+    await _syncAllVolumes();
+    _scheduleSessionSave();
+  }
+
+  /// 关闭并清空某个窗口的视频源
+  Future<void> clearSlot(int slotId) async {
+    final instance = _pool.getSlotOrNull(slotId);
+    if (instance != null) {
+      await instance.player.stop();
+    }
+    _updateSlot(
+      slotId,
+      (slot) => slot.copyWith(
+        playlist: const [],
+        currentIndex: -1,
+        isPlaying: false,
+        isBuffering: false,
+        subtitleTracks: const [],
+        clearActiveSubtitle: true,
+        clearExternalSubtitle: true,
+        clearError: true,
+      ),
+    );
+    _syncWakelock();
+    _scheduleSessionSave();
+  }
+
+  Future<void> _openAtIndex({
+    required int slotId,
+    required List<MediaItem> playlist,
+    required int index,
+    required bool autoPlay,
+  }) async {
+    final item = playlist[index];
+    final instance = _pool.ensureSlot(slotId);
+    _bindPlayerStreamsIfNeeded(slotId, instance);
+
+    _updateSlot(
+      slotId,
+      (slot) => slot.copyWith(
+        playlist: List<MediaItem>.unmodifiable(playlist),
+        currentIndex: index,
+        isBuffering: true,
+        subtitleTracks: const [],
+        clearActiveSubtitle: true,
+        clearExternalSubtitle: true,
+        clearError: true,
+      ),
+    );
+
+    ref.read(layoutProvider.notifier).setActiveSlot(slotId);
+
+    await _applyEffectiveVolume(slotId);
+    await instance.player.setRate(state[slotId].playbackRate);
+    await instance.player.open(Media(item.uri), play: autoPlay);
+    await _applyEffectiveVolume(slotId);
+    _scheduleSessionSave();
+  }
+
+  void _bindPlayerStreamsIfNeeded(int slotId, PlayerSlotInstance instance) {
+    if (_subscriptions.containsKey(slotId)) return;
+    final player = instance.player;
+    _subscriptions[slotId] = [
+      player.stream.playing.listen((playing) {
+        _updateSlot(slotId, (slot) => slot.copyWith(isPlaying: playing));
+        _syncWakelock();
+      }),
+      player.stream.buffering.listen((buffering) {
+        _updateSlot(slotId, (slot) => slot.copyWith(isBuffering: buffering));
+      }),
+      player.stream.tracks.listen((tracks) {
+        final realSubtitles = tracks.subtitle
+            .where((t) => t.id != 'auto' && t.id != 'no')
+            .toList(growable: false);
+        _updateSlot(
+          slotId,
+          (slot) => slot.copyWith(subtitleTracks: realSubtitles),
+        );
+      }),
+      player.stream.track.listen((track) {
+        final sub = track.subtitle;
+        if (sub.id == 'no') {
+          _updateSlot(slotId, (slot) => slot.copyWith(clearActiveSubtitle: true));
+        } else if (sub.id != 'auto') {
+          _updateSlot(slotId, (slot) => slot.copyWith(activeSubtitleTrack: sub));
+        }
+      }),
+      player.stream.completed.listen((completed) {
+        if (!completed) return;
+        _onPlaybackCompleted(slotId);
+      }),
+      player.stream.error.listen((error) {
+        if (error.isNotEmpty) {
+          _updateSlot(
+            slotId,
+            (slot) => slot.copyWith(
+              errorMessage: error,
+              isBuffering: false,
+            ),
+          );
+        }
+      }),
+    ];
+  }
+
+  Future<void> _onPlaybackCompleted(int slotId) async {
+    final slot = state[slotId];
+    final nextIndex = resolveNextIndexAfterCompletion(slot);
+    if (nextIndex == null) return;
+
+    if (nextIndex == slot.currentIndex) {
+      final instance = _pool.getSlotOrNull(slotId);
+      if (instance != null) {
+        await instance.player.seek(Duration.zero);
+        await instance.player.play();
+      }
+      return;
+    }
+
+    await playIndex(slotId, nextIndex);
+  }
+
+  void _syncWakelock() {
+    if (kIsWeb || Platform.environment.containsKey('FLUTTER_TEST')) return;
+    final anyPlaying = state.any((s) => s.isPlaying);
+    try {
+      if (anyPlaying) {
+        WakelockPlus.enable();
+      } else {
+        WakelockPlus.disable();
+      }
+    } catch (_) {
+      // 忽略不支持常亮接口的平台异常
+    }
+  }
+
+  void _scheduleSessionSave() {
+    if (!ref.read(settingsProvider).rememberLastSession) return;
+    _sessionSaveTimer?.cancel();
+    _sessionSaveTimer = Timer(const Duration(milliseconds: 500), () {
+      final layout = ref.read(layoutProvider);
+      final snapshot = SavedSessionSnapshot(
+        layoutType: layout.layoutType,
+        slotOrder: layout.slotOrder,
+        twoPaneSplitRatio: layout.twoPaneSplitRatio,
+        primarySplitRatio: layout.primarySplitRatio,
+        secondarySplitRatio: layout.secondarySplitRatio,
+        gridRows: layout.gridRows,
+        gridColumns: layout.gridColumns,
+        gridCells: layout.gridCells,
+        slots: [
+          for (final slot in state)
+            if (slot.playlist.isNotEmpty)
+              SavedSlotSnapshot(
+                slotId: slot.slotId,
+                playlist: slot.playlist,
+                currentIndex: slot.currentIndex,
+                loopMode: slot.loopMode,
+                userVolume: slot.userVolume,
+                isMuted: slot.isMuted,
+              ),
+        ],
+      );
+      ref.read(storageServiceProvider).saveSession(snapshot);
+    });
+  }
+
+  Directory _resolveScreenshotDirectory() {
+    final home = Platform.environment['USERPROFILE'] ??
+        Platform.environment['HOME'];
+    if (home != null && home.isNotEmpty) {
+      return Directory(
+        '$home${Platform.pathSeparator}Pictures${Platform.pathSeparator}SplitScreenPlayer',
+      );
+    }
+    return Directory(
+      '${Directory.systemTemp.path}${Platform.pathSeparator}SplitScreenPlayer',
+    );
+  }
+
+  Future<void> _syncAllVolumes() async {
+    for (var i = 0; i < state.length; i++) {
+      await _applyEffectiveVolume(i);
+    }
+  }
+
+  Future<void> _applyEffectiveVolume(int slotId) async {
+    final instance = _pool.getSlotOrNull(slotId);
+    if (instance == null) return;
+    final policy = ref.read(audioPolicyProvider);
+    final activeSlotId = ref.read(layoutProvider).activeSlotId;
+    final volume = calculateEffectiveVolume(
+      slot: state[slotId],
+      audioPolicy: policy,
+      activeSlotId: activeSlotId,
+    );
+    await instance.player.setVolume(volume);
+  }
+
+  void _updateSlot(int slotId, SlotState Function(SlotState) updater) {
+    final next = List<SlotState>.from(state);
+    next[slotId] = updater(next[slotId]);
+    state = List<SlotState>.unmodifiable(next);
+  }
+
+  void _cancelAllSubscriptions() {
+    for (final subs in _subscriptions.values) {
+      for (final sub in subs) {
+        sub.cancel();
+      }
+    }
+    _subscriptions.clear();
+  }
+}
+
+final slotsProvider =
+    NotifierProvider<SlotsNotifier, List<SlotState>>(SlotsNotifier.new);

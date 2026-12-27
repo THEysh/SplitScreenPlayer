@@ -1,0 +1,209 @@
+import 'grid_cell_spec.dart';
+import 'layout_state.dart';
+import 'media_item.dart';
+import 'slot_state.dart';
+
+/// 应用级持久化设置
+class AppSettings {
+  const AppSettings({
+    this.defaultLayout = SplitLayoutType.twoEqual,
+    this.defaultAudioPolicy = AudioPolicy.allActive,
+    this.backgroundPolicy = BackgroundPolicy.pauseAll,
+    this.rememberLastSession = true,
+    this.favoriteSources = const [],
+  });
+
+  final SplitLayoutType defaultLayout;
+  final AudioPolicy defaultAudioPolicy;
+  final BackgroundPolicy backgroundPolicy;
+  final bool rememberLastSession;
+  final List<MediaItem> favoriteSources;
+
+  AppSettings copyWith({
+    SplitLayoutType? defaultLayout,
+    AudioPolicy? defaultAudioPolicy,
+    BackgroundPolicy? backgroundPolicy,
+    bool? rememberLastSession,
+    List<MediaItem>? favoriteSources,
+  }) {
+    return AppSettings(
+      defaultLayout: defaultLayout ?? this.defaultLayout,
+      defaultAudioPolicy: defaultAudioPolicy ?? this.defaultAudioPolicy,
+      backgroundPolicy: backgroundPolicy ?? this.backgroundPolicy,
+      rememberLastSession: rememberLastSession ?? this.rememberLastSession,
+      favoriteSources: favoriteSources ?? this.favoriteSources,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'defaultLayout': defaultLayout.name,
+        'defaultAudioPolicy': defaultAudioPolicy.name,
+        'backgroundPolicy': backgroundPolicy.name,
+        'rememberLastSession': rememberLastSession,
+        'favoriteSources': favoriteSources.map((e) => e.toJson()).toList(),
+      };
+
+  factory AppSettings.fromJson(Map<String, dynamic> json) {
+    final rawFavs = json['favoriteSources'];
+    final favorites = rawFavs is List
+        ? rawFavs
+            .whereType<Map<String, dynamic>>()
+            .map(MediaItem.fromJson)
+            .where((item) => item.uri.isNotEmpty)
+            .toList(growable: false)
+        : const <MediaItem>[];
+
+    return AppSettings(
+      defaultLayout: SplitLayoutType.fromName(json['defaultLayout'] as String?),
+      defaultAudioPolicy:
+          AudioPolicy.fromName(json['defaultAudioPolicy'] as String?),
+      backgroundPolicy:
+          BackgroundPolicy.fromName(json['backgroundPolicy'] as String?),
+      rememberLastSession: (json['rememberLastSession'] as bool?) ?? true,
+      favoriteSources: favorites,
+    );
+  }
+}
+
+/// 单个槽位上次会话快照
+class SavedSlotSnapshot {
+  const SavedSlotSnapshot({
+    required this.slotId,
+    required this.playlist,
+    required this.currentIndex,
+    required this.loopMode,
+    required this.userVolume,
+    required this.isMuted,
+  });
+
+  final int slotId;
+  final List<MediaItem> playlist;
+  final int currentIndex;
+  final PlaylistLoopMode loopMode;
+  final double userVolume;
+  final bool isMuted;
+
+  Map<String, dynamic> toJson() => {
+        'slotId': slotId,
+        'playlist': playlist.map((e) => e.toJson()).toList(),
+        'currentIndex': currentIndex,
+        'loopMode': loopMode.name,
+        'userVolume': userVolume,
+        'isMuted': isMuted,
+      };
+
+  factory SavedSlotSnapshot.fromJson(Map<String, dynamic> json) {
+    final rawList = json['playlist'];
+    final items = rawList is List
+        ? rawList
+            .whereType<Map<String, dynamic>>()
+            .map(MediaItem.fromJson)
+            .where((item) => item.uri.isNotEmpty)
+            .toList(growable: false)
+        : const <MediaItem>[];
+
+    return SavedSlotSnapshot(
+      slotId: (json['slotId'] as num?)?.toInt() ?? 0,
+      playlist: items,
+      currentIndex: (json['currentIndex'] as num?)?.toInt() ?? -1,
+      loopMode: PlaylistLoopMode.fromName(json['loopMode'] as String?),
+      userVolume: (json['userVolume'] as num?)?.toDouble() ?? 100.0,
+      isMuted: (json['isMuted'] as bool?) ?? false,
+    );
+  }
+}
+
+/// 上次完整会话快照（布局 + 比例 + 自由网格 + 各槽位源）
+class SavedSessionSnapshot {
+  const SavedSessionSnapshot({
+    required this.layoutType,
+    required this.slotOrder,
+    required this.twoPaneSplitRatio,
+    required this.primarySplitRatio,
+    required this.secondarySplitRatio,
+    required this.slots,
+    this.gridRows = 2,
+    this.gridColumns = 2,
+    this.gridCells = kDefaultGridCells,
+  });
+
+  final SplitLayoutType layoutType;
+  final List<int> slotOrder;
+  final double twoPaneSplitRatio;
+  final double primarySplitRatio;
+  final double secondarySplitRatio;
+  final int gridRows;
+  final int gridColumns;
+  final List<GridCellSpec> gridCells;
+  final List<SavedSlotSnapshot> slots;
+
+  Map<String, dynamic> toJson() => {
+        'layoutType': layoutType.name,
+        'slotOrder': slotOrder,
+        'twoPaneSplitRatio': twoPaneSplitRatio,
+        'primarySplitRatio': primarySplitRatio,
+        'secondarySplitRatio': secondarySplitRatio,
+        'gridRows': gridRows,
+        'gridColumns': gridColumns,
+        'gridCells': gridCells.map((e) => e.toJson()).toList(),
+        'slots': slots.map((e) => e.toJson()).toList(),
+      };
+
+  factory SavedSessionSnapshot.fromJson(Map<String, dynamic> json) {
+    final rawOrder = json['slotOrder'];
+    final parsedOrder = rawOrder is List
+        ? rawOrder.whereType<num>().map((e) => e.toInt()).toList()
+        : <int>[];
+    final orderSet = <int>{};
+    final normalizedOrder = <int>[];
+    for (final id in parsedOrder) {
+      if (id >= 0 && id < 16 && orderSet.add(id)) {
+        normalizedOrder.add(id);
+      }
+    }
+    for (final id in kDefaultSlotOrder) {
+      if (orderSet.add(id)) normalizedOrder.add(id);
+    }
+
+    final gridRows = ((json['gridRows'] as num?)?.toInt() ?? 2).clamp(1, 4);
+    final gridColumns =
+        ((json['gridColumns'] as num?)?.toInt() ?? 2).clamp(1, 4);
+
+    final rawCells = json['gridCells'];
+    final parsedCells = rawCells is List
+        ? rawCells
+            .whereType<Map<String, dynamic>>()
+            .map(GridCellSpec.fromJson)
+            .toList(growable: false)
+        : const <GridCellSpec>[];
+    final validCells = parsedCells.isNotEmpty
+        ? parsedCells
+        : GridCellSpec.uniform(rows: gridRows, columns: gridColumns);
+
+    final rawSlots = json['slots'];
+    final slots = rawSlots is List
+        ? rawSlots
+            .whereType<Map<String, dynamic>>()
+            .map(SavedSlotSnapshot.fromJson)
+            .toList(growable: false)
+        : const <SavedSlotSnapshot>[];
+
+    return SavedSessionSnapshot(
+      layoutType: SplitLayoutType.fromName(json['layoutType'] as String?),
+      slotOrder: List<int>.unmodifiable(normalizedOrder),
+      twoPaneSplitRatio:
+          ((json['twoPaneSplitRatio'] as num?)?.toDouble() ?? 0.5)
+              .clamp(0.2, 0.8),
+      primarySplitRatio:
+          ((json['primarySplitRatio'] as num?)?.toDouble() ?? 0.65)
+              .clamp(0.2, 0.8),
+      secondarySplitRatio:
+          ((json['secondarySplitRatio'] as num?)?.toDouble() ?? 0.5)
+              .clamp(0.2, 0.8),
+      gridRows: gridRows,
+      gridColumns: gridColumns,
+      gridCells: validCells,
+      slots: slots,
+    );
+  }
+}

@@ -1,0 +1,107 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../core/models/app_settings.dart';
+import '../core/models/layout_state.dart';
+import '../core/models/media_item.dart';
+import '../core/services/media_picker_service.dart';
+import '../core/services/player_pool_service.dart';
+import '../core/services/storage_service.dart';
+
+/// 全局常驻播放器池
+final playerPoolProvider = Provider<PlayerPoolService>((ref) {
+  final pool = PlayerPoolService();
+  ref.onDispose(pool.disposeAll);
+  return pool;
+});
+
+/// 媒体选择器服务
+final mediaPickerProvider = Provider<MediaPickerService>((ref) {
+  return MediaPickerService();
+});
+
+/// 持久化存储服务
+final storageServiceProvider = Provider<StorageService>((ref) {
+  return StorageService();
+});
+
+/// 全局音频策略管理
+class AudioPolicyNotifier extends Notifier<AudioPolicy> {
+  @override
+  AudioPolicy build() => AudioPolicy.allActive;
+
+  void setPolicy(AudioPolicy policy) {
+    state = policy;
+  }
+
+  void togglePolicy() {
+    state = state == AudioPolicy.allActive
+        ? AudioPolicy.activeOnly
+        : AudioPolicy.allActive;
+  }
+}
+
+final audioPolicyProvider =
+    NotifierProvider<AudioPolicyNotifier, AudioPolicy>(AudioPolicyNotifier.new);
+
+/// 应用设置与收藏源状态管理
+class SettingsNotifier extends Notifier<AppSettings> {
+  @override
+  AppSettings build() => const AppSettings();
+
+  StorageService get _storage => ref.read(storageServiceProvider);
+
+  Future<AppSettings> loadFromStorage() async {
+    final loaded = await _storage.loadSettings();
+    state = loaded;
+    ref.read(audioPolicyProvider.notifier).setPolicy(loaded.defaultAudioPolicy);
+    return loaded;
+  }
+
+  Future<void> setDefaultLayout(SplitLayoutType layout) async {
+    state = state.copyWith(defaultLayout: layout);
+    await _storage.saveSettings(state);
+  }
+
+  Future<void> setDefaultAudioPolicy(AudioPolicy policy) async {
+    state = state.copyWith(defaultAudioPolicy: policy);
+    ref.read(audioPolicyProvider.notifier).setPolicy(policy);
+    await _storage.saveSettings(state);
+  }
+
+  Future<void> setBackgroundPolicy(BackgroundPolicy policy) async {
+    state = state.copyWith(backgroundPolicy: policy);
+    await _storage.saveSettings(state);
+  }
+
+  Future<void> setRememberLastSession(bool value) async {
+    state = state.copyWith(rememberLastSession: value);
+    await _storage.saveSettings(state);
+    if (!value) {
+      await _storage.clearSession();
+    }
+  }
+
+  Future<void> addFavoriteSource(MediaItem item) async {
+    final exists = state.favoriteSources.any((e) => e.uri == item.uri);
+    if (exists) return;
+    state = state.copyWith(
+      favoriteSources: List<MediaItem>.unmodifiable([
+        item,
+        ...state.favoriteSources,
+      ]),
+    );
+    await _storage.saveSettings(state);
+  }
+
+  Future<void> removeFavoriteSource(String uri) async {
+    state = state.copyWith(
+      favoriteSources: List<MediaItem>.unmodifiable(
+        state.favoriteSources.where((e) => e.uri != uri),
+      ),
+    );
+    await _storage.saveSettings(state);
+  }
+}
+
+final settingsProvider =
+    NotifierProvider<SettingsNotifier, AppSettings>(SettingsNotifier.new);
