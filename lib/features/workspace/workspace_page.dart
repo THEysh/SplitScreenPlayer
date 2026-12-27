@@ -1,8 +1,12 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/layout_state.dart';
+import '../../core/utils/video_url_detector.dart';
 import '../../providers/layout_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/slot_providers.dart';
@@ -20,6 +24,8 @@ class WorkspacePage extends ConsumerStatefulWidget {
 
 class _WorkspacePageState extends ConsumerState<WorkspacePage> {
   late final AppLifecycleListener _lifecycleListener;
+  String? _detectedClipboardUrl;
+  String? _lastHandledClipboardUrl;
 
   @override
   void initState() {
@@ -27,11 +33,14 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
     _lifecycleListener = AppLifecycleListener(
       onPause: () => ref.read(slotsProvider.notifier).handleAppPaused(),
       onHide: () => ref.read(slotsProvider.notifier).handleAppPaused(),
+      onResume: () => _checkClipboardForVideoUrl(),
     );
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await ref.read(slotsProvider.notifier).initializeFromStorage();
       if (mounted) {
-        ref.read(slotsProvider.notifier).initializeFromStorage();
+        await _checkClipboardForVideoUrl();
       }
     });
   }
@@ -40,6 +49,58 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
   void dispose() {
     _lifecycleListener.dispose();
     super.dispose();
+  }
+
+  Future<void> _checkClipboardForVideoUrl({bool force = false}) async {
+    if (!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST') && !force) {
+      return;
+    }
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final url = extractVideoUrlFromText(data?.text);
+      if (!mounted) return;
+      if (url == null) {
+        if (force) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('剪贴板中未检测到视频链接（支持 Jellyfin / MKV / MP4 / M3U8）'),
+              duration: Duration(seconds: 2),
+            ),
+          );
+        }
+        return;
+      }
+      if (!force && url == _lastHandledClipboardUrl) return;
+      setState(() => _detectedClipboardUrl = url);
+    } catch (_) {
+      // 忽略系统剪贴板权限拒绝或平台限制
+    }
+  }
+
+  Future<void> _openClipboardInSlot(int slotId) async {
+    final url = _detectedClipboardUrl;
+    if (url == null) return;
+    final item = ref.read(mediaPickerProvider).fromNetworkUrl(url);
+    setState(() {
+      _lastHandledClipboardUrl = url;
+      _detectedClipboardUrl = null;
+    });
+    await ref.read(slotsProvider.notifier).openMedia(slotId, item);
+  }
+
+  void _dismissClipboardBanner() {
+    setState(() {
+      _lastHandledClipboardUrl = _detectedClipboardUrl;
+      _detectedClipboardUrl = null;
+    });
+  }
+
+  int _resolveEmptyOrActiveSlot(LayoutState layout) {
+    final slots = ref.read(slotsProvider);
+    for (final slotId in layout.visibleSlotIds) {
+      if (!slots[slotId].hasMedia) return slotId;
+    }
+    return layout.activeSlotId;
   }
 
   @override
@@ -139,6 +200,8 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
                                   slotsNotifier.soloSlot(layout.activeSlotId),
                               onUnmuteAll: slotsNotifier.unmuteAll,
                               onExitFullscreen: layoutNotifier.exitFullscreen,
+                              onCheckClipboard: () =>
+                                  _checkClipboardForVideoUrl(force: true),
                               onCollapseToolbar:
                                   layoutNotifier.toggleToolbarVisible,
                               onOpenSettings: () {
@@ -153,6 +216,14 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
                               key: ValueKey('top_toolbar_hidden'),
                             ),
                     ),
+                    if (_detectedClipboardUrl != null)
+                      _ClipboardQuickAddBanner(
+                        url: _detectedClipboardUrl!,
+                        visibleSlotIds: layout.visibleSlotIds,
+                        emptyTargetSlotId: _resolveEmptyOrActiveSlot(layout),
+                        onAddToSlot: _openClipboardInSlot,
+                        onDismiss: _dismissClipboardBanner,
+                      ),
                     const Expanded(child: SplitLayoutView()),
                   ],
                 ),
@@ -219,6 +290,7 @@ class _TopToolbar extends StatelessWidget {
     required this.onSoloActive,
     required this.onUnmuteAll,
     required this.onExitFullscreen,
+    required this.onCheckClipboard,
     required this.onCollapseToolbar,
     required this.onOpenSettings,
   });
@@ -231,6 +303,7 @@ class _TopToolbar extends StatelessWidget {
   final VoidCallback onSoloActive;
   final VoidCallback onUnmuteAll;
   final VoidCallback onExitFullscreen;
+  final VoidCallback onCheckClipboard;
   final VoidCallback onCollapseToolbar;
   final VoidCallback onOpenSettings;
 
@@ -378,6 +451,12 @@ class _TopToolbar extends StatelessWidget {
           ),
           const SizedBox(width: 4),
           IconButton(
+            tooltip: '检测剪贴板视频链接',
+            visualDensity: VisualDensity.compact,
+            onPressed: onCheckClipboard,
+            icon: const Icon(Icons.content_paste_go_rounded, size: 19),
+          ),
+          IconButton(
             tooltip: '收起顶部工具栏 (T)',
             visualDensity: VisualDensity.compact,
             onPressed: onCollapseToolbar,
@@ -388,6 +467,100 @@ class _TopToolbar extends StatelessWidget {
             visualDensity: VisualDensity.compact,
             onPressed: onOpenSettings,
             icon: const Icon(Icons.settings_outlined),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 剪贴板智能识别轻提示条：支持一键加入空窗或指定窗口
+class _ClipboardQuickAddBanner extends StatelessWidget {
+  const _ClipboardQuickAddBanner({
+    required this.url,
+    required this.visibleSlotIds,
+    required this.emptyTargetSlotId,
+    required this.onAddToSlot,
+    required this.onDismiss,
+  });
+
+  final String url;
+  final List<int> visibleSlotIds;
+  final int emptyTargetSlotId;
+  final ValueChanged<int> onAddToSlot;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final quickSlots = visibleSlotIds.take(4).toList(growable: false);
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: const BoxDecoration(
+        color: Color(0xFF172554),
+        border: Border(
+          bottom: BorderSide(color: Color(0xFF3B82F6)),
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.link_rounded,
+            size: 16,
+            color: Color(0xFF93C5FD),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  '检测到视频链接：${summarizeVideoUrl(url)}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Colors.white,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    textStyle: const TextStyle(fontSize: 11),
+                  ),
+                  onPressed: () => onAddToSlot(emptyTargetSlotId),
+                  child: Text('一键入空窗 (#${emptyTargetSlotId + 1})'),
+                ),
+                for (final slotId in quickSlots)
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      side: const BorderSide(color: Color(0xFF60A5FA)),
+                      foregroundColor: Colors.white,
+                      textStyle: const TextStyle(fontSize: 11),
+                    ),
+                    onPressed: () => onAddToSlot(slotId),
+                    child: Text('窗口 ${slotId + 1}'),
+                  ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: '忽略',
+            iconSize: 18,
+            visualDensity: VisualDensity.compact,
+            onPressed: onDismiss,
+            icon: const Icon(Icons.close_rounded, color: Colors.white70),
           ),
         ],
       ),

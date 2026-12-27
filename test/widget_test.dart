@@ -10,6 +10,7 @@ import 'package:split_screen_player/core/models/media_item.dart';
 import 'package:split_screen_player/core/models/slot_state.dart';
 import 'package:split_screen_player/core/services/storage_service.dart';
 import 'package:split_screen_player/core/utils/time_formatter.dart';
+import 'package:split_screen_player/core/utils/video_url_detector.dart';
 import 'package:split_screen_player/providers/layout_provider.dart';
 import 'package:split_screen_player/providers/slot_providers.dart';
 
@@ -29,6 +30,22 @@ void main() {
         formatDuration(const Duration(hours: 1, minutes: 2, seconds: 3)),
         '01:02:03',
       );
+    });
+  });
+
+  group('extractVideoUrlFromText', () {
+    test('detects Jellyfin/FindHelper MKV stream URL even with quotes', () {
+      const raw =
+          '“http://192.168.1.178:44881/api/jf/stream/945cff7425bd688cfa11e92bd8a97f1b/video.mkv?pt=30e03561a9847c152c768472eecbd451\n”';
+      expect(
+        extractVideoUrlFromText(raw),
+        'http://192.168.1.178:44881/api/jf/stream/945cff7425bd688cfa11e92bd8a97f1b/video.mkv?pt=30e03561a9847c152c768472eecbd451',
+      );
+    });
+
+    test('ignores plain non-video URLs', () {
+      expect(extractVideoUrlFromText('https://github.com/THEysh'), isNull);
+      expect(extractVideoUrlFromText('just some random text'), isNull);
     });
   });
 
