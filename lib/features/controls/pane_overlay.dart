@@ -542,6 +542,28 @@ class _PaneProgressBar extends ConsumerStatefulWidget {
 
 class _PaneProgressBarState extends ConsumerState<_PaneProgressBar> {
   double? _draggingSeconds;
+  late Stream<Duration> _throttledPositionStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _throttledPositionStream = _buildThrottledStream(widget.player);
+  }
+
+  @override
+  void didUpdateWidget(covariant _PaneProgressBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.player != widget.player) {
+      _throttledPositionStream = _buildThrottledStream(widget.player);
+    }
+  }
+
+  /// 将高频 position 流按 250ms 粒度节流，大幅降低多路并发时 iOS/移动端 UI 线程开销
+  Stream<Duration> _buildThrottledStream(Player player) {
+    return player.stream.position.distinct(
+      (prev, next) => (prev.inMilliseconds ~/ 250) == (next.inMilliseconds ~/ 250),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -557,7 +579,7 @@ class _PaneProgressBarState extends ConsumerState<_PaneProgressBar> {
             : 0.0;
 
         return StreamBuilder<Duration>(
-          stream: widget.player.stream.position,
+          stream: _throttledPositionStream,
           initialData: widget.player.state.position,
           builder: (context, positionSnap) {
             final rawPosition = positionSnap.data ?? Duration.zero;

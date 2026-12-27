@@ -108,22 +108,30 @@ class _GridDesignerDialogState extends ConsumerState<_GridDesignerDialog> {
   Widget build(BuildContext context) {
     final slots = ref.watch(slotsProvider);
 
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final dialogWidth = (screenWidth - 48).clamp(280.0, 580.0);
+
     return AlertDialog(
       backgroundColor: const Color(0xFF161B22),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       title: Row(
         children: [
           const Icon(Icons.grid_on_rounded, color: Color(0xFF3B82F6)),
           const SizedBox(width: 8),
-          const Text('自由网格布局设计器'),
-          const Spacer(),
+          const Expanded(
+            child: Text(
+              '自由网格布局设计器',
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
           Text(
-            '当前共 ${_cells.length} 个视频窗',
+            '${_cells.length} 窗',
             style: const TextStyle(fontSize: 13, color: Colors.white60),
           ),
         ],
       ),
       content: SizedBox(
-        width: 580,
+        width: dialogWidth,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -197,20 +205,21 @@ class _GridDesignerDialogState extends ConsumerState<_GridDesignerDialog> {
               ),
               const SizedBox(height: 14),
               // 行列自由调节
-              Row(
+              Wrap(
+                spacing: 12,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   _DimensionStepper(
                     label: '行数',
                     value: _rows,
                     onChanged: (v) => _setDimensions(v, _columns),
                   ),
-                  const SizedBox(width: 20),
                   _DimensionStepper(
                     label: '列数',
                     value: _columns,
                     onChanged: (v) => _setDimensions(_rows, v),
                   ),
-                  const Spacer(),
                   TextButton.icon(
                     onPressed: () => _setDimensions(_rows, _columns),
                     icon: const Icon(Icons.restart_alt_rounded, size: 16),

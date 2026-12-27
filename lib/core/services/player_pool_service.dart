@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
@@ -22,22 +25,46 @@ class PlayerPoolService {
 
   final Map<int, PlayerSlotInstance> _instances = {};
 
-  /// 按需获取或创建指定槽位的播放器实例（显式开启硬件加速纹理渲染）
+  bool get _isMobile => !kIsWeb && (Platform.isIOS || Platform.isAndroid);
+
+  /// 按需获取或创建指定槽位的播放器实例（按平台启用硬解与低开销渲染参数）
   PlayerSlotInstance ensureSlot(int slotId) {
     RangeError.checkValueInInterval(slotId, 0, slotCount - 1, 'slotId');
     return _instances.putIfAbsent(slotId, () {
       final player = Player(
-        configuration: const PlayerConfiguration(
+        configuration: PlayerConfiguration(
           title: 'SplitScreenPlayer',
-          bufferSize: 32 * 1024 * 1024,
+          // 移动端限制单路缓存为 8MB，避免多路并发时触发 iOS/Android 内存压力与掉帧
+          bufferSize: _isMobile ? 8 * 1024 * 1024 : 32 * 1024 * 1024,
         ),
       );
 
-      // 优先使用硬解，遇到异常编码时自动回退软解，并限制多路并发时的帧丢弃策略减少卡顿
       final platform = player.platform;
       if (platform is NativePlayer) {
-        platform.setProperty('hwdec', 'auto-safe');
-        platform.setProperty('framedrop', 'vo');
+        if (!kIsWeb && (Platform.isIOS || Platform.isMacOS)) {
+          // Apple 平台优先强制 VideoToolbox 硬解并开启全编码硬解支持（H.264 / HEVC / VP9）
+          platform.setProperty('hwdec', 'videotoolbox');
+          platform.setProperty('hwdec-codecs', 'all');
+          platform.setProperty('profile', 'fast');
+          platform.setProperty('scale', 'bilinear');
+          platform.setProperty('cscale', 'bilinear');
+          platform.setProperty('dscale', 'bilinear');
+          platform.setProperty('framedrop', 'decoder+vo');
+          platform.setProperty('vd-lavc-fast', 'yes');
+          platform.setProperty('demuxer-max-bytes', '8MiB');
+          platform.setProperty('demuxer-max-back-bytes', '2MiB');
+        } else if (!kIsWeb && Platform.isAndroid) {
+          platform.setProperty('hwdec', 'mediacodec-copy');
+          platform.setProperty('hwdec-codecs', 'all');
+          platform.setProperty('profile', 'fast');
+          platform.setProperty('framedrop', 'decoder+vo');
+          platform.setProperty('demuxer-max-bytes', '8MiB');
+          platform.setProperty('demuxer-max-back-bytes', '2MiB');
+        } else {
+          platform.setProperty('hwdec', 'auto-safe');
+          platform.setProperty('hwdec-codecs', 'all');
+          platform.setProperty('framedrop', 'vo');
+        }
         platform.setProperty('video-sync', 'audio');
       }
 

@@ -140,15 +140,19 @@ class _MediaSourceDialogState extends ConsumerState<_MediaSourceDialog> {
       settingsProvider.select((s) => s.favoriteSources),
     );
 
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final dialogWidth = (screenWidth - 48).clamp(280.0, 500.0);
+
     return AlertDialog(
       backgroundColor: const Color(0xFF161B22),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       title: Text(
         widget.appendMode
             ? '向窗口 ${widget.slotId + 1} 队列添加视频'
             : '为窗口 ${widget.slotId + 1} 加载视频源',
       ),
       content: SizedBox(
-        width: 500,
+        width: dialogWidth,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

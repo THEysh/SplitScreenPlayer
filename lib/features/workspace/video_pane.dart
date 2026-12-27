@@ -77,6 +77,14 @@ class _VideoPaneState extends ConsumerState<VideoPane> {
     }
   }
 
+  Future<void> _pickGalleryDirectly() async {
+    ref.read(layoutProvider.notifier).setActiveSlot(widget.slotId);
+    final item = await ref.read(mediaPickerProvider).pickGalleryVideo();
+    if (item != null && mounted) {
+      await ref.read(slotsProvider.notifier).openMedia(widget.slotId, item);
+    }
+  }
+
   void _openPlaylistSheet() {
     ref.read(layoutProvider.notifier).setActiveSlot(widget.slotId);
     showPlaylistSheet(context: context, slotId: widget.slotId);
@@ -303,10 +311,16 @@ class _VideoPaneState extends ConsumerState<VideoPane> {
               ),
               const SizedBox(height: 16),
               Wrap(
-                spacing: 10,
+                spacing: 8,
                 runSpacing: 8,
                 alignment: WrapAlignment.center,
                 children: [
+                  if (ref.read(mediaPickerProvider).supportsGallery)
+                    FilledButton.icon(
+                      onPressed: _pickGalleryDirectly,
+                      icon: const Icon(Icons.photo_library_outlined, size: 18),
+                      label: const Text('相册视频'),
+                    ),
                   FilledButton.icon(
                     onPressed: _pickLocalDirectly,
                     icon: const Icon(Icons.folder_open_rounded, size: 18),
