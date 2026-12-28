@@ -173,12 +173,17 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
   }
 
   /// 为指定槽位替换并播放新视频源
-  Future<void> openMedia(int slotId, MediaItem item) async {
+  Future<void> openMedia(
+    int slotId,
+    MediaItem item, {
+    bool activateSlot = true,
+  }) async {
     await _openAtIndex(
       slotId: slotId,
       playlist: [item],
       index: 0,
       autoPlay: true,
+      activateSlot: activateSlot,
     );
   }
 

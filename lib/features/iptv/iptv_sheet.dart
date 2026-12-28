@@ -32,7 +32,7 @@ class _IptvSheet extends ConsumerStatefulWidget {
 class _IptvSheetState extends ConsumerState<_IptvSheet> {
   final _searchController = TextEditingController();
   String _selectedGroup = '全部';
-  final List<IptvChannel> _selectedChannels = [];
+  final Map<String, IptvChannel> _selectedByUrl = {};
 
   @override
   void initState() {
@@ -53,7 +53,7 @@ class _IptvSheetState extends ConsumerState<_IptvSheet> {
     if (picked == null || !mounted) return;
     setState(() {
       _selectedGroup = '全部';
-      _selectedChannels.clear();
+      _selectedByUrl.clear();
     });
     await ref.read(iptvProvider.notifier).addSource(
           uri: picked.path,
@@ -70,7 +70,7 @@ class _IptvSheetState extends ConsumerState<_IptvSheet> {
     if (result == null || !mounted) return;
     setState(() {
       _selectedGroup = '全部';
-      _selectedChannels.clear();
+      _selectedByUrl.clear();
     });
     await ref.read(iptvProvider.notifier).addSource(
           uri: result.url,
@@ -92,12 +92,13 @@ class _IptvSheetState extends ConsumerState<_IptvSheet> {
   }
 
   Future<void> _fillVisibleSlots() async {
-    if (_selectedChannels.isEmpty) return;
+    if (_selectedByUrl.isEmpty) return;
+    final selectedList = _selectedByUrl.values.toList(growable: false);
     final layout = ref.read(layoutProvider);
     final slots = ref.read(slotsProvider);
     final visible = layout.visibleSlotIds;
 
-    // 优先填入空窗，剩余依次覆盖可见窗口
+    // 优先填入空窗，剩余依次覆盖可见窗口；仅激活首个填入窗口，避免焦点漂移
     final targetOrder = <int>[
       ...visible.where((id) => !slots[id].hasMedia),
       ...visible.where((id) => slots[id].hasMedia),
@@ -105,31 +106,34 @@ class _IptvSheetState extends ConsumerState<_IptvSheet> {
 
     final picker = ref.read(mediaPickerProvider);
     final slotsNotifier = ref.read(slotsProvider.notifier);
-    final count = _selectedChannels.length < targetOrder.length
-        ? _selectedChannels.length
+    final count = selectedList.length < targetOrder.length
+        ? selectedList.length
         : targetOrder.length;
 
     if (mounted) Navigator.of(context).pop();
 
     for (var i = 0; i < count; i++) {
-      final ch = _selectedChannels[i];
+      final ch = selectedList[i];
       final item = picker.fromNetworkUrl(
         ch.url,
         title: ch.name,
         httpHeaders: ch.httpHeaders,
         isLive: true,
       );
-      await slotsNotifier.openMedia(targetOrder[i], item);
+      await slotsNotifier.openMedia(
+        targetOrder[i],
+        item,
+        activateSlot: i == 0,
+      );
     }
   }
 
   void _toggleChannelSelection(IptvChannel channel) {
     setState(() {
-      final existing = _selectedChannels.indexWhere((c) => c.url == channel.url);
-      if (existing >= 0) {
-        _selectedChannels.removeAt(existing);
+      if (_selectedByUrl.containsKey(channel.url)) {
+        _selectedByUrl.remove(channel.url);
       } else {
-        _selectedChannels.add(channel);
+        _selectedByUrl[channel.url] = channel;
       }
     });
   }
@@ -164,140 +168,10 @@ class _IptvSheetState extends ConsumerState<_IptvSheet> {
         height: sheetHeight,
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 8, 6),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.live_tv_rounded,
-                    size: 20,
-                    color: Color(0xFF3B82F6),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'IPTV / M3U 频道 (${iptv.channels.length})',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  TextButton.icon(
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      textStyle: const TextStyle(fontSize: 12),
-                    ),
-                    onPressed: iptv.isLoading ? null : _importLocalM3u,
-                    icon: const Icon(Icons.file_open_outlined, size: 15),
-                    label: const Text('本地 M3U'),
-                  ),
-                  FilledButton.tonalIcon(
-                    style: FilledButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      textStyle: const TextStyle(fontSize: 12),
-                    ),
-                    onPressed: iptv.isLoading ? null : _showAddOnlineDialog,
-                    icon: const Icon(Icons.add_link_rounded, size: 15),
-                    label: const Text('在线订阅'),
-                  ),
-                  IconButton(
-                    tooltip: '关闭',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close_rounded, size: 20),
-                  ),
-                ],
-              ),
-            ),
-            if (iptv.sources.isNotEmpty)
-              SizedBox(
-                height: 40,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  children: [
-                    for (final source in iptv.sources)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: InputChip(
-                          selected: source.id == iptv.selectedSourceId,
-                          label: Text(
-                            '${source.name} (${source.channelCount})',
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                          onPressed: () {
-                            setState(() {
-                              _selectedGroup = '全部';
-                              _selectedChannels.clear();
-                            });
-                            notifier.selectSource(source.id);
-                          },
-                          onDeleted: () => notifier.deleteSource(source.id),
-                        ),
-                      ),
-                    if (iptv.selectedSource != null)
-                      IconButton(
-                        tooltip: '刷新当前频道源',
-                        visualDensity: VisualDensity.compact,
-                        onPressed:
-                            iptv.isLoading ? null : notifier.refreshSelectedSource,
-                        icon: const Icon(Icons.refresh_rounded, size: 18),
-                      ),
-                  ],
-                ),
-              ),
-            if (iptv.channels.isNotEmpty) ...[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
-                child: TextField(
-                  controller: _searchController,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    hintText: '搜索频道名或分组（支持勾选多路一键填满当前 $visibleCount 窗）',
-                    prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                    suffixIcon: _searchController.text.isNotEmpty
-                        ? IconButton(
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() {});
-                            },
-                            icon: const Icon(Icons.clear_rounded, size: 16),
-                          )
-                        : null,
-                    isDense: true,
-                    border: const OutlineInputBorder(),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                  ),
-                ),
-              ),
-              if (groups.length > 2)
-                SizedBox(
-                  height: 36,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    children: [
-                      for (final g in groups)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: ChoiceChip(
-                            label: Text(g, style: const TextStyle(fontSize: 11)),
-                            selected: activeGroup == g,
-                            visualDensity: VisualDensity.compact,
-                            onSelected: (_) =>
-                                setState(() => _selectedGroup = g),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-            ],
+            _buildHeader(context, iptv),
+            if (iptv.sources.isNotEmpty) _buildSourceBar(iptv, notifier),
+            if (iptv.channels.isNotEmpty)
+              _buildSearchAndGroups(groups, activeGroup, visibleCount),
             if (iptv.errorMessage != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
@@ -307,138 +181,268 @@ class _IptvSheetState extends ConsumerState<_IptvSheet> {
                 ),
               ),
             const Divider(height: 1),
-            Expanded(
-              child: iptv.isLoading
-                  ? const Center(child: CircularProgressIndicator())
-                  : iptv.sources.isEmpty
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.live_tv_outlined,
-                                  size: 42,
-                                  color: Colors.white30,
-                                ),
-                                const SizedBox(height: 10),
-                                const Text(
-                                  '导入本地 .m3u / .m3u8 / .txt 频道表，或添加在线 IPTV 订阅链接\n支持勾选多路直播一键填满当前分屏 / 自由网格',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    color: Colors.white54,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                                const SizedBox(height: 14),
-                                Wrap(
-                                  spacing: 10,
-                                  runSpacing: 8,
-                                  alignment: WrapAlignment.center,
-                                  children: [
-                                    FilledButton.icon(
-                                      onPressed: _importLocalM3u,
-                                      icon: const Icon(Icons.file_open_outlined, size: 17),
-                                      label: const Text('导入本地 M3U / TXT'),
-                                    ),
-                                    OutlinedButton.icon(
-                                      onPressed: _showAddOnlineDialog,
-                                      icon: const Icon(Icons.add_link_rounded, size: 17),
-                                      label: const Text('添加在线订阅链接'),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        )
-                      : filtered.isEmpty
-                          ? const Center(
-                              child: Text(
-                                '没有匹配的频道',
-                                style: TextStyle(color: Colors.white54),
-                              ),
-                            )
-                          : ListView.separated(
-                              itemCount: filtered.length,
-                              separatorBuilder: (_, _) =>
-                                  const Divider(height: 1),
-                              itemBuilder: (context, index) {
-                                final channel = filtered[index];
-                                final isChecked = _selectedChannels.any(
-                                  (c) => c.url == channel.url,
-                                );
-                                return ListTile(
-                                  dense: true,
-                                  leading: Checkbox(
-                                    value: isChecked,
-                                    onChanged: (_) =>
-                                        _toggleChannelSelection(channel),
-                                  ),
-                                  title: Text(
-                                    channel.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 13),
-                                  ),
-                                  subtitle: Text(
-                                    '${channel.group} · ${channel.url}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      color: Colors.white38,
-                                    ),
-                                  ),
-                                  trailing: FilledButton.tonal(
-                                    style: FilledButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                      ),
-                                      textStyle: const TextStyle(fontSize: 11),
-                                    ),
-                                    onPressed: () => _playSingle(channel),
-                                    child: const Text('播放'),
-                                  ),
-                                  onTap: () => _playSingle(channel),
-                                );
-                              },
-                            ),
-            ),
-            if (_selectedChannels.isNotEmpty)
-              Container(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-                decoration: const BoxDecoration(
-                  color: Color(0xFF161C28),
-                  border: Border(top: BorderSide(color: Color(0xFF232936))),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '已勾选 ${_selectedChannels.length} 个频道（当前布局共 $visibleCount 个窗口）',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () => setState(_selectedChannels.clear),
-                      child: const Text('清空'),
-                    ),
-                    const SizedBox(width: 6),
-                    FilledButton.icon(
-                      onPressed: _fillVisibleSlots,
-                      icon: const Icon(Icons.grid_view_rounded, size: 16),
-                      label: const Text('一键填窗播放'),
-                    ),
-                  ],
-                ),
-              ),
+            Expanded(child: _buildBody(iptv, filtered)),
+            if (_selectedByUrl.isNotEmpty) _buildSelectionBar(visibleCount),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildHeader(BuildContext context, IptvState iptv) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 8, 6),
+      child: Row(
+        children: [
+          const Icon(Icons.live_tv_rounded, size: 20, color: Color(0xFF3B82F6)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'IPTV / M3U 频道 (${iptv.channels.length})',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+          ),
+          TextButton.icon(
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              textStyle: const TextStyle(fontSize: 12),
+            ),
+            onPressed: iptv.isLoading ? null : _importLocalM3u,
+            icon: const Icon(Icons.file_open_outlined, size: 15),
+            label: const Text('本地 M3U'),
+          ),
+          FilledButton.tonalIcon(
+            style: FilledButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              textStyle: const TextStyle(fontSize: 12),
+            ),
+            onPressed: iptv.isLoading ? null : _showAddOnlineDialog,
+            icon: const Icon(Icons.add_link_rounded, size: 15),
+            label: const Text('在线订阅'),
+          ),
+          IconButton(
+            tooltip: '关闭',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => Navigator.of(context).pop(),
+            icon: const Icon(Icons.close_rounded, size: 20),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSourceBar(IptvState iptv, IptvNotifier notifier) {
+    return SizedBox(
+      height: 40,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        children: [
+          for (final source in iptv.sources)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: InputChip(
+                selected: source.id == iptv.selectedSourceId,
+                label: Text(
+                  '${source.name} (${source.channelCount})',
+                  style: const TextStyle(fontSize: 11),
+                ),
+                onPressed: () {
+                  setState(() {
+                    _selectedGroup = '全部';
+                    _selectedByUrl.clear();
+                  });
+                  notifier.selectSource(source.id);
+                },
+                onDeleted: () => notifier.deleteSource(source.id),
+              ),
+            ),
+          if (iptv.selectedSource != null)
+            IconButton(
+              tooltip: '刷新当前频道源',
+              visualDensity: VisualDensity.compact,
+              onPressed: iptv.isLoading ? null : notifier.refreshSelectedSource,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSearchAndGroups(
+    Set<String> groups,
+    String activeGroup,
+    int visibleCount,
+  ) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+          child: TextField(
+            controller: _searchController,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              hintText: '搜索频道名或分组（支持勾选多路一键填满当前 $visibleCount 窗）',
+              prefixIcon: const Icon(Icons.search_rounded, size: 18),
+              suffixIcon: _searchController.text.isNotEmpty
+                  ? IconButton(
+                      onPressed: () {
+                        _searchController.clear();
+                        setState(() {});
+                      },
+                      icon: const Icon(Icons.clear_rounded, size: 16),
+                    )
+                  : null,
+              isDense: true,
+              border: const OutlineInputBorder(),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 8,
+              ),
+            ),
+          ),
+        ),
+        if (groups.length > 2)
+          SizedBox(
+            height: 36,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              children: [
+                for (final g in groups)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(g, style: const TextStyle(fontSize: 11)),
+                      selected: activeGroup == g,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => setState(() => _selectedGroup = g),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildBody(IptvState iptv, List<IptvChannel> filtered) {
+    if (iptv.isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (iptv.sources.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.live_tv_outlined, size: 42, color: Colors.white30),
+              const SizedBox(height: 10),
+              const Text(
+                '导入本地 .m3u / .m3u8 / .txt 频道表，或添加在线 IPTV 订阅链接\n支持勾选多路直播一键填满当前分屏 / 自由网格',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white54, fontSize: 13),
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    onPressed: _importLocalM3u,
+                    icon: const Icon(Icons.file_open_outlined, size: 17),
+                    label: const Text('导入本地 M3U / TXT'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _showAddOnlineDialog,
+                    icon: const Icon(Icons.add_link_rounded, size: 17),
+                    label: const Text('添加在线订阅链接'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (filtered.isEmpty) {
+      return const Center(
+        child: Text('没有匹配的频道', style: TextStyle(color: Colors.white54)),
+      );
+    }
+
+    return ListView.separated(
+      itemCount: filtered.length,
+      separatorBuilder: (_, _) => const Divider(height: 1),
+      itemBuilder: (context, index) {
+        final channel = filtered[index];
+        final isChecked = _selectedByUrl.containsKey(channel.url);
+        return ListTile(
+          dense: true,
+          leading: Checkbox(
+            value: isChecked,
+            onChanged: (_) => _toggleChannelSelection(channel),
+          ),
+          title: Text(
+            channel.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 13),
+          ),
+          subtitle: Text(
+            '${channel.group} · ${channel.url}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11, color: Colors.white38),
+          ),
+          trailing: FilledButton.tonal(
+            style: FilledButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              textStyle: const TextStyle(fontSize: 11),
+            ),
+            onPressed: () => _playSingle(channel),
+            child: const Text('播放'),
+          ),
+          onTap: () => _playSingle(channel),
+        );
+      },
+    );
+  }
+
+  Widget _buildSelectionBar(int visibleCount) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+      decoration: const BoxDecoration(
+        color: Color(0xFF161C28),
+        border: Border(top: BorderSide(color: Color(0xFF232936))),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '已勾选 ${_selectedByUrl.length} 个频道（当前布局共 $visibleCount 个窗口）',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+          TextButton(
+            onPressed: () => setState(_selectedByUrl.clear),
+            child: const Text('清空'),
+          ),
+          const SizedBox(width: 6),
+          FilledButton.icon(
+            onPressed: _fillVisibleSlots,
+            icon: const Icon(Icons.grid_view_rounded, size: 16),
+            label: const Text('一键填窗播放'),
+          ),
+        ],
       ),
     );
   }

@@ -36,8 +36,12 @@ abstract final class ResolverHttpHelper {
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
-  /// 判断链接是否已是可直接播放的直链/私有流地址（供通用兜底解析器跳过）
+  /// 判断链接是否已是可直接播放的直链、局域网/私网流或非 HTTP 协议流（供通用兜底解析器跳过）
   static bool isDirectMediaUrl(Uri uri) {
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme != 'http' && scheme != 'https') return true;
+    if (isPrivateOrLocalHost(uri.host)) return true;
+
     final lowerPath = uri.path.toLowerCase();
     const directExts = <String>[
       '.mp4',
@@ -55,6 +59,29 @@ abstract final class ResolverHttpHelper {
     return lowerPath.contains('/api/jf/') ||
         lowerPath.contains('/stream/') ||
         lowerPath.contains('/jellyfin/');
+  }
+
+  /// 判断主机名是否属于局域网、回环地址或本地域名（防止 yt-dlp / Cobalt 误拦截家庭 NAS / IPTV 代理流）
+  static bool isPrivateOrLocalHost(String rawHost) {
+    final host = rawHost.trim().toLowerCase();
+    if (host.isEmpty) return true;
+    if (host == 'localhost' ||
+        host == '::1' ||
+        host.endsWith('.local') ||
+        host.endsWith('.lan')) {
+      return true;
+    }
+    final ip = InternetAddress.tryParse(host);
+    if (ip == null) return false;
+    if (ip.isLoopback || ip.isLinkLocal) return true;
+    if (ip.type == InternetAddressType.IPv4) {
+      final b = ip.rawAddress;
+      if (b[0] == 10) return true;
+      if (b[0] == 127) return true;
+      if (b[0] == 192 && b[1] == 168) return true;
+      if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return true;
+    }
+    return false;
   }
 
   static Future<String> followRedirect(String url) async {
@@ -97,9 +124,15 @@ abstract final class ResolverHttpHelper {
           uri: Uri.parse(url),
         );
       }
-      final decoded = jsonDecode(body);
-      if (decoded is Map<String, dynamic>) return decoded;
-      throw const FormatException('返回内容不是有效 JSON');
+      try {
+        final decoded = jsonDecode(body);
+        if (decoded is Map<String, dynamic>) return decoded;
+      } on FormatException {
+        throw const FormatException(
+          '上游接口返回非 JSON 内容（可能受网络代理、地区限制或风控拦截）',
+        );
+      }
+      throw const FormatException('返回内容不是有效 JSON 对象');
     } finally {
       client.close(force: true);
     }
@@ -151,9 +184,15 @@ abstract final class ResolverHttpHelper {
           uri: Uri.parse(url),
         );
       }
-      final decoded = jsonDecode(text);
-      if (decoded is Map<String, dynamic>) return decoded;
-      throw const FormatException('返回内容不是有效 JSON');
+      try {
+        final decoded = jsonDecode(text);
+        if (decoded is Map<String, dynamic>) return decoded;
+      } on FormatException {
+        throw const FormatException(
+          '上游接口返回非 JSON 内容（可能受网络代理、地区限制或风控拦截）',
+        );
+      }
+      throw const FormatException('返回内容不是有效 JSON 对象');
     } finally {
       client.close(force: true);
     }

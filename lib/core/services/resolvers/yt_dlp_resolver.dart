@@ -37,23 +37,38 @@ class YtDlpResolver implements VideoSourceResolver {
       throw UnsupportedError('移动端不支持直接调用本地 yt-dlp');
     }
 
-    final result = await Process.run(
-      _binary,
-      [
-        '-J',
-        '--no-playlist',
-        '--no-warnings',
-        '--socket-timeout',
-        '15',
-        '-f',
-        'best[protocol^=http][vcodec!=none][acodec!=none]/best[vcodec!=none]/best',
-        rawUrl.trim(),
-      ],
-      runInShell: Platform.isWindows,
-    ).timeout(const Duration(seconds: 25));
+    final ProcessResult result;
+    try {
+      result = await Process.run(
+        _binary,
+        [
+          '-J',
+          '--no-playlist',
+          '--no-warnings',
+          '--socket-timeout',
+          '15',
+          '-f',
+          'best[protocol^=http][vcodec!=none][acodec!=none]/best[vcodec!=none]/best',
+          rawUrl.trim(),
+        ],
+        runInShell: Platform.isWindows,
+      ).timeout(const Duration(seconds: 25));
+    } on ProcessException {
+      throw const FormatException(
+        '本机未找到 yt-dlp，请先安装（winget install yt-dlp）或在设置中关闭/指定路径',
+      );
+    }
 
     if (result.exitCode != 0) {
       final err = (result.stderr as String? ?? '').trim();
+      final lowerErr = err.toLowerCase();
+      if (lowerErr.contains('is not recognized') ||
+          lowerErr.contains('not found') ||
+          err.contains('不是内部或外部命令')) {
+        throw const FormatException(
+          '本机未安装 yt-dlp（可运行 winget install yt-dlp 或配置 Cobalt 网关）',
+        );
+      }
       throw FormatException(
         err.isNotEmpty
             ? err.split('\n').last

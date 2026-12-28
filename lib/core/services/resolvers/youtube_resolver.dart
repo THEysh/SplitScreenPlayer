@@ -59,9 +59,22 @@ class YouTubeResolver implements VideoSourceResolver {
         );
       }
 
-      final manifest = await yt.videos.streams
-          .getManifest(video.id)
-          .timeout(const Duration(seconds: 18));
+      StreamManifest manifest;
+      try {
+        manifest = await yt.videos.streams
+            .getManifest(video.id)
+            .timeout(const Duration(seconds: 18));
+      } catch (_) {
+        manifest = await yt.videos.streams
+            .getManifest(
+              video.id,
+              ytClients: const [
+                YoutubeApiClient.androidVr,
+                YoutubeApiClient.tv,
+              ],
+            )
+            .timeout(const Duration(seconds: 18));
+      }
 
       // 优先选择音画合一的 muxed 流（兼容 libmpv 播放与直接下载）
       if (manifest.muxed.isNotEmpty) {

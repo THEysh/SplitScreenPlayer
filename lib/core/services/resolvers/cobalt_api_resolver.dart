@@ -90,6 +90,28 @@ class CobaltApiResolver implements VideoSourceResolver {
       }
     }
 
+    if (status == 'local-processing') {
+      final tunnels = json['tunnel'];
+      if (tunnels is List && tunnels.isNotEmpty && tunnels.first is String) {
+        final url = (tunnels.first as String).trim();
+        if (url.isNotEmpty) {
+          final output = json['output'];
+          final filename = output is Map<String, dynamic>
+              ? (output['filename'] as String?)?.trim()
+              : null;
+          return ResolvedMedia(
+            url: url,
+            title: (filename != null && filename.isNotEmpty)
+                ? filename
+                : fallbackTitle,
+            httpHeaders: const {
+              'User-Agent': ResolverHttpHelper.defaultUserAgent,
+            },
+          );
+        }
+      }
+    }
+
     if (status == 'picker') {
       final picker = json['picker'];
       if (picker is List) {
