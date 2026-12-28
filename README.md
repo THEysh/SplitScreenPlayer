@@ -54,26 +54,26 @@
 | :---: |
 | ![Windows 主界面](docs/screenshots/win-main.png) |
 
-> **说明**：以上为 Windows 10 实际运行截图。`v1.2.5` 新增的「自由网格设计页」「IPTV 多选填窗面板」「Cookie 凭证与清晰度上限」「支持的视频源状态总览与版本更新卡片」可在安装最新版后直接体验，后续将陆续补充更多桌面实机截图。
+> **说明**：以上为 Windows 10 实际运行截图。`v1.2.6` 新增的「自由网格设计页」「IPTV 多选填窗面板」「Cookie 凭证与清晰度上限」「支持的视频源状态总览与版本更新卡片」可在安装最新版后直接体验，后续将陆续补充更多桌面实机截图。
 
 ### iOS 与 Android 移动端截图说明
 
 | 平台 | 当前截图状态 | 原因与替代说明 |
 | :--- | :--- | :--- |
-| **iOS (iPhone / iPad)** | 暂缺 `v1.2.5` 真机截图 | 本版本在 Windows 宿主机完成开发并通过云端 CI（GitHub Actions / Codemagic）打包，当前构建环境无已连接的物理 iPhone，按规范不伪造设备截图。安装 `v1.2.5` IPA 后欢迎补充至 `docs/screenshots/ios-main.png` 与 `docs/screenshots/ios-settings-update.png`。 |
-| **Android** | 暂缺 `v1.2.5` 真机截图 | 当前宿主机未配置 Android 模拟器与连接真机，按规范不伪造截图。安装 `v1.2.5` APK 后欢迎补充至 `docs/screenshots/android-main.png` 与 `docs/screenshots/android-update.png`。 |
+| **iOS (iPhone / iPad)** | 暂缺 `v1.2.6` 真机截图 | 本版本在 Windows 宿主机完成开发并通过云端 CI（GitHub Actions / Codemagic）打包，当前构建环境无已连接的物理 iPhone，按规范不伪造设备截图。安装 `v1.2.6` IPA 后欢迎补充至 `docs/screenshots/ios-main.png` 与 `docs/screenshots/ios-settings-update.png`。 |
+| **Android** | 暂缺 `v1.2.6` 真机截图 | 当前宿主机未配置 Android 模拟器与连接真机，按规范不伪造截图。安装 `v1.2.6` APK 后欢迎补充至 `docs/screenshots/android-main.png` 与 `docs/screenshots/android-update.png`。 |
 
 ---
 
 ## 📦 三端支持与安装说明
 
-所有版本均发布在 **[GitHub Releases](https://github.com/THEysh/SplitScreenPlayer/releases)**（最新稳定版：`v1.2.5`）。
+所有版本均发布在 **[GitHub Releases](https://github.com/THEysh/SplitScreenPlayer/releases)**（最新稳定版：`v1.2.6`）。
 
 | 平台 | 最低系统要求 | 安装包产物 | 获取与安装方式 |
 | :--- | :--- | :--- | :--- |
-| **Windows** | Windows 10 / 11 (x64) | `SplitScreenPlayer-v1.2.5-windows-x64.zip` | 在 [v1.2.5 Release](https://github.com/THEysh/SplitScreenPlayer/releases/tag/v1.2.5) 下载 ZIP，解压至任意无中文/只读权限限制目录，双击 `split_screen_player.exe` 即可运行。 |
-| **iOS** | iOS 13.0+ (iPhone / iPad) | `SplitScreenPlayer-v1.2.5-ios-unsigned.ipa` | 1. 在 [v1.2.5 Release](https://github.com/THEysh/SplitScreenPlayer/releases/tag/v1.2.5)（或 Codemagic 构建产物）下载未签名 `.ipa`；<br>2. 使用 **Sideloadly / AltStore / SideStore** 登录免费 Apple ID 签名安装；<br>3. 首次打开前前往 iPhone `设置 → 通用 → VPN与设备管理` 信任开发者证书。详细图文见 [docs/ios_ci_guide.md](docs/ios_ci_guide.md)。 |
-| **Android** | Android 7.0 (API 24)+ | `SplitScreenPlayer-v1.2.5-android-release.apk` | 在 [v1.2.5 Release](https://github.com/THEysh/SplitScreenPlayer/releases/tag/v1.2.5) 或 GitHub Actions `Build Android APK` 产物中下载 `.apk`，在手机端点击安装（首次需授予「允许安装未知来源应用」权限）。 |
+| **Windows** | Windows 10 / 11 (x64) | `SplitScreenPlayer-v1.2.6-windows-x64.zip` | 在 [v1.2.6 Release](https://github.com/THEysh/SplitScreenPlayer/releases/tag/v1.2.6) 下载 ZIP，解压至任意无中文/只读权限限制目录，双击 `split_screen_player.exe` 即可运行。 |
+| **iOS** | iOS 13.0+ (iPhone / iPad) | `SplitScreenPlayer-v1.2.6-ios-unsigned.ipa` | 1. 在 [v1.2.6 Release](https://github.com/THEysh/SplitScreenPlayer/releases/tag/v1.2.6)（或 Codemagic 构建产物）下载未签名 `.ipa`；<br>2. 使用 **Sideloadly / AltStore / SideStore** 登录免费 Apple ID 签名安装；<br>3. 首次打开前前往 iPhone `设置 → 通用 → VPN与设备管理` 信任开发者证书。详细图文见 [docs/ios_ci_guide.md](docs/ios_ci_guide.md)。 |
+| **Android** | Android 7.0 (API 24)+ | `SplitScreenPlayer-v1.2.6-android-release.apk` | 在 [v1.2.6 Release](https://github.com/THEysh/SplitScreenPlayer/releases/tag/v1.2.6) 或 GitHub Actions `Build Android APK` 产物中下载 `.apk`，在手机端点击安装（首次需授予「允许安装未知来源应用」权限）。 |
 
 ---
 

@@ -144,6 +144,14 @@ class WebVideoResolver {
     if (_matchesHostSet(url, _domesticHosts)) {
       return [..._resolvers, ..._fallbackResolvers];
     }
+    // TikTok CDN 对直连拉流校验 TLS 指纹，已配 Cobalt 时优先走 Cobalt 隧道更稳
+    if (_matchesHostSet(url, const {'tiktok.com'})) {
+      final cobaltFirst = [
+        ..._fallbackResolvers.where((r) => r.name == 'Cobalt'),
+        ..._fallbackResolvers.where((r) => r.name != 'Cobalt'),
+      ];
+      return [...cobaltFirst, ..._resolvers];
+    }
     if (_matchesHostSet(url, _overseasEngineFirstHosts) || preferFallback) {
       return [..._fallbackResolvers, ..._resolvers];
     }

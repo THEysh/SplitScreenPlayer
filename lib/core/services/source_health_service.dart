@@ -143,10 +143,17 @@ class SourceHealthService {
     for (final url in candidates) {
       try {
         final media = await _resolveUrl(id, url, s, c);
+        if (resolveOverride == null) {
+          await _discovery.verifyStreamReadable(
+            media,
+            proxy: s.networkProxy,
+            followSystemProxy: s.followSystemProxy,
+          );
+        }
         return SourceProbeResult(
           id: id, status: SourceProbeStatus.ok, badgeText: '可用',
           summary: okSummary(media),
-          detail: '流地址解析成功（${media.isLive ? '直播流' : '点播流'}）\n测试目标：$url',
+          detail: '流地址解析且拉流验证成功（${media.isLive ? '直播流' : '点播流'}）\n测试目标：$url',
           resolvedTarget: url, latencyMs: sw.elapsedMilliseconds, checkedAt: _clock(),
         );
       } catch (e) {

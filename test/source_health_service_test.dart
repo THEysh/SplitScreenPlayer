@@ -12,6 +12,7 @@ import 'package:split_screen_player/core/services/cookie_verifier.dart';
 import 'package:split_screen_player/core/services/resolvers/douyin_live_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/douyin_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/douyu_live_resolver.dart';
+import 'package:split_screen_player/core/services/resolvers/yt_dlp_resolver.dart';
 import 'package:split_screen_player/core/services/source_health_service.dart';
 import 'package:split_screen_player/core/services/source_probe_discovery.dart';
 import 'package:split_screen_player/core/services/web_video_resolver.dart';
@@ -457,6 +458,17 @@ void main() {
       final reloaded = CookieStore.fromSources(filePath: syncedPath);
       expect(reloaded.hasCookiesFor('bilibili.com'), isTrue);
       expect(reloaded.hasCookiesFor('x.com'), isTrue);
+
+      final ytMedia = YtDlpResolver.parseInfoJson(
+        {
+          'title': 'TikTok Demo',
+          'url': 'https://v16.tiktokcdn.com/video.mp4',
+          'http_headers': {'User-Agent': 'UA'},
+          'cookies': 'tt_chain_token=abc123; msToken=xyz',
+        },
+        fallbackTitle: 'fallback',
+      );
+      expect(ytMedia.httpHeaders['Cookie'], 'tt_chain_token=abc123; msToken=xyz');
     });
   });
 }

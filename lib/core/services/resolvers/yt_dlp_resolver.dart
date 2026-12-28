@@ -251,6 +251,7 @@ class YtDlpResolver implements VideoSourceResolver {
 
     String? streamUrl = (json['url'] as String?)?.trim();
     Map<String, String> headers = _extractHeaders(json['http_headers']);
+    Object? rawCookies = json['cookies'];
 
     if (streamUrl == null || streamUrl.isEmpty) {
       final requested = json['requested_formats'];
@@ -260,6 +261,7 @@ class YtDlpResolver implements VideoSourceResolver {
           streamUrl = (first['url'] as String?)?.trim();
           final h = _extractHeaders(first['http_headers']);
           if (h.isNotEmpty) headers = h;
+          rawCookies ??= first['cookies'];
         }
       }
     }
@@ -275,6 +277,7 @@ class YtDlpResolver implements VideoSourceResolver {
             streamUrl = u;
             final h = _extractHeaders(entry['http_headers']);
             if (h.isNotEmpty) headers = h;
+            rawCookies ??= entry['cookies'];
             break;
           }
         }
@@ -285,6 +288,7 @@ class YtDlpResolver implements VideoSourceResolver {
       throw const FormatException('yt-dlp 未提取到可播放直链');
     }
 
+    headers = _mergeCookiesHeader(headers, rawCookies);
     headers = withRefererFallback(headers, sourceUrl);
 
     return ResolvedMedia(
@@ -330,6 +334,17 @@ class YtDlpResolver implements VideoSourceResolver {
         headers.keys.any((key) => key.toLowerCase() == 'referer');
     if (hasReferer) return headers;
     return Map<String, String>.unmodifiable({...headers, 'Referer': source});
+  }
+
+  static Map<String, String> _mergeCookiesHeader(
+    Map<String, String> headers,
+    Object? rawCookies,
+  ) {
+    final cookieStr = (rawCookies is String) ? rawCookies.trim() : '';
+    if (cookieStr.isEmpty) return headers;
+    final hasCookie = headers.keys.any((k) => k.toLowerCase() == 'cookie');
+    if (hasCookie) return headers;
+    return Map<String, String>.unmodifiable({...headers, 'Cookie': cookieStr});
   }
 
   static Map<String, String> _extractHeaders(Object? raw) {

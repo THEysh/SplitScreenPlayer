@@ -224,6 +224,45 @@ class SourceProbeDiscovery {
     }
   }
 
+  /// 轻量验活真实视频流前 1KB 字节，拦截 HTTP 403 / 0 字节 / HTML 假绿（跳过 Cobalt 一次性 /tunnel）
+  Future<void> verifyStreamReadable(
+    ResolvedMedia media, {
+    String? proxy,
+    bool followSystemProxy = true,
+  }) async {
+    if (fetchHtmlOverride != null) return;
+    final uri = Uri.tryParse(media.url);
+    if (uri == null || uri.path.contains('/tunnel')) return;
+    final effProxy = await SystemProxyService.resolveEffective(
+      manualProxy: proxy,
+      followSystem: followSystemProxy,
+    );
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    if (effProxy != null && ResolverHttpHelper.isHttpProxy(effProxy)) {
+      final p = Uri.parse(effProxy);
+      client.findProxy = (_) => 'PROXY ${p.host}:${p.port}';
+    }
+    try {
+      final req = await client.getUrl(uri);
+      media.httpHeaders.forEach(req.headers.set);
+      if (!media.isLive) req.headers.set('Range', 'bytes=0-2047');
+      final resp = await req.close().timeout(const Duration(seconds: 10));
+      final buf = <int>[];
+      await for (final chunk in resp) {
+        buf.addAll(chunk);
+        if (buf.length >= 1024) break;
+      }
+      final ct = resp.headers.contentType?.mimeType.toLowerCase() ?? '';
+      final looksHtml = ct.contains('html') ||
+          utf8.decode(buf.take(48).toList(), allowMalformed: true).trimLeft().startsWith('<');
+      if ((resp.statusCode != 200 && resp.statusCode != 206) || buf.isEmpty || looksHtml) {
+        throw FormatException('流地址不可播（HTTP ${resp.statusCode}，${buf.isEmpty ? '空响应' : (looksHtml ? '返回HTML拦截页' : ct)}）');
+      }
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   /// 探测 YouTube oEmbed 可达性，用于区分「网络被墙」与「出口 IP 触发防机器人验证」
   Future<bool> isYouTubeReachable() async {
     try {

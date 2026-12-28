@@ -27,8 +27,9 @@ jobs:
             ## SplitScreenPlayer ${{ github.ref_name }}
 
             ### 主要更新
-            - **新增斗鱼直播 & 抖音直播全端原生解析**：纯 Dart 实现（斗鱼 `getEncryption` + MD5 签名、抖音直播 SSR 提取，零 JS 引擎、零新增依赖），支持 Win / iOS / Android 国内本机直连不绕远程服务器，并接入设置页 13 路动态一键检测。
-            - **登录凭证四态高亮提示 + 保存自动核验**：修复导入过期 `cookies.txt` 后胶囊全灰问题，支持有效 / 即将过期 / 已过期 / 未配置四态高亮展示；保存或导入凭证后自动执行全平台核心登录字段预检（如 `SESSDATA` / `auth_token` / `CLIPSHARE`），并对 B站（回显用户名与大会员状态）与 91porn 异步联网核验真实登录态。
+            - **粘贴 Cookie 自动同步给桌面端 `yt-dlp`**：修复 Windows 端在「登录凭证」粘贴 YouTube / X / TikTok 等 Cookie 后未传递给 `yt-dlp --cookies` 导致触发防机器人验证的问题。
+            - **修复 TikTok 走桌面端 `yt-dlp` 403 无法播放问题**：`YtDlpResolver` 自动提取并透传 `yt-dlp` 返回的会话 `cookies` 字段（如 `tt_chain_token`）到播放器 `httpHeaders['Cookie']`，彻底根治 `Failed to recognize file format.`。
+            - **一键检测升级真实流字节验活**：对解析出的直链自动拉取前 1KB 真实视频字节验证，精准拦截 `HTTP 403` / `0 字节空响应` / `HTML 拦截页` 等“假绿”误报。
             - **全三端同步产物**：Windows Release ZIP / Android Release APK / iOS Unsigned IPA 同步发布，支持应用内自动检测更新。
 
             ### 平台安装说明
