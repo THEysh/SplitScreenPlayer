@@ -381,6 +381,16 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
     _updateSlot(slotId, (slot) => slot.copyWith(fit: slot.fit.next));
   }
 
+  /// 顺时针旋转当前窗口画面 90°（0° → 90° → 180° → 270° → 0°）
+  void rotateClockwise(int slotId) {
+    _updateSlot(
+      slotId,
+      (slot) => slot.copyWith(
+        rotationQuarterTurns: (slot.rotationQuarterTurns + 1) % 4,
+      ),
+    );
+  }
+
   void setAspectFit(int slotId, VideoAspectFit fit) {
     _updateSlot(slotId, (slot) => slot.copyWith(fit: fit));
   }

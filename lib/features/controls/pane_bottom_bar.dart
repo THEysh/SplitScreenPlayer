@@ -145,6 +145,7 @@ class PaneBottomBar extends ConsumerWidget {
                   _buildSpeedMenu(slotsNotifier),
                   if (!isCompact) ...[
                     _buildAspectFitButton(slotsNotifier),
+                    _buildRotateButton(slotsNotifier),
                     _buildSubtitleMenu(ref, slotsNotifier),
                     if (slot.currentMedia?.sourceType ==
                             MediaSourceType.networkUrl &&
@@ -205,6 +206,21 @@ class PaneBottomBar extends ConsumerWidget {
             color: Colors.white,
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildRotateButton(SlotsNotifier slotsNotifier) {
+    final deg = slot.rotationDegrees;
+    return IconButton(
+      key: Key('pane-rotate-${slot.slotId}'),
+      tooltip: deg == 0 ? '顺时针旋转 90°' : '当前已旋转 $deg°（点击继续旋转 90°）',
+      iconSize: 17,
+      visualDensity: VisualDensity.compact,
+      onPressed: () => slotsNotifier.rotateClockwise(slot.slotId),
+      icon: Icon(
+        Icons.rotate_90_degrees_cw_rounded,
+        color: deg != 0 ? const Color(0xFF3B82F6) : Colors.white70,
       ),
     );
   }

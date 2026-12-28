@@ -36,10 +36,12 @@ class Porn91Resolver implements VideoSourceResolver {
   static final RegExp _cParamPattern = RegExp(
     r'[?&]c=([A-Za-z0-9_\-]+)',
   );
+  /// 兼容旧版 `document.write(strencode2("..."))` 与 2026 新版 `var vbF0=strencode2("...")`
   static final RegExp _strencodePattern = RegExp(
-    r'''document\.write\(\s*strencode2\(\s*["']([^"']+)["']\s*\)\s*\)''',
+    r'''strencode2\(\s*(?:"([^"]+)"|'([^']+)')\s*\)''',
     caseSensitive: false,
   );
+  static final RegExp _htmlCommentPattern = RegExp(r'<!--[\s\S]*?-->');
   static final RegExp _sourcePattern = RegExp(
     r'''<source\s+[^>]*src=['"]([^'"]+)['"]''',
     caseSensitive: false,
@@ -91,7 +93,8 @@ class Porn91Resolver implements VideoSourceResolver {
   /// 已登录态页面常直接输出明文 `<source src="...mp4/m3u8">`，无 strencode2 时自动回退明文匹配。
   static String? parseSourceUrl(String html) {
     for (final match in _strencodePattern.allMatches(html)) {
-      final raw = match.group(1)!;
+      final raw = match.group(1) ?? match.group(2);
+      if (raw == null || raw.isEmpty) continue;
       String decoded;
       try {
         decoded = Uri.decodeComponent(raw);
@@ -103,7 +106,9 @@ class Porn91Resolver implements VideoSourceResolver {
         return source.group(1)!.replaceAll('&amp;', '&');
       }
     }
-    for (final match in _sourcePattern.allMatches(html)) {
+    // 回退明文 <source> 前先剔除 HTML 注释，避免误命中页面注释里的假蜜罐链接（如 358999.mp4）
+    final uncommented = html.replaceAll(_htmlCommentPattern, '');
+    for (final match in _sourcePattern.allMatches(uncommented)) {
       final candidate = match.group(1)!.replaceAll('&amp;', '&').trim();
       final lower = candidate.toLowerCase();
       if (lower.startsWith('http') &&

@@ -203,12 +203,15 @@ class _VideoPaneState extends ConsumerState<VideoPane> {
               fit: StackFit.expand,
               children: [
                 if (slot.hasMedia && instance != null) ...[
-                  // 用 RepaintBoundary 隔离底层 GPU 视频纹理与上层 UI 重绘
+                  // 用 RepaintBoundary 隔离底层 GPU 视频纹理与上层 UI 重绘；RotatedBox 支持全端 90° 旋转
                   RepaintBoundary(
-                    child: Video(
-                      controller: instance.controller,
-                      controls: NoVideoControls,
-                      fit: slot.fit.boxFit,
+                    child: RotatedBox(
+                      quarterTurns: slot.rotationQuarterTurns,
+                      child: Video(
+                        controller: instance.controller,
+                        controls: NoVideoControls,
+                        fit: slot.fit.boxFit,
+                      ),
                     ),
                   ),
                   PaneOverlay(

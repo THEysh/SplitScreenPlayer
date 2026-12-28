@@ -66,6 +66,7 @@ class SlotState {
     this.isMuted = false,
     this.playbackRate = 1.0,
     this.fit = VideoAspectFit.contain,
+    this.rotationQuarterTurns = 0,
     this.isPlaying = false,
     this.isBuffering = false,
     this.subtitleTracks = const [],
@@ -85,6 +86,8 @@ class SlotState {
   final bool isMuted;
   final double playbackRate;
   final VideoAspectFit fit;
+  /// 顺时针旋转 90° 的次数（0 / 1 / 2 / 3，对应 0° / 90° / 180° / 270°）
+  final int rotationQuarterTurns;
   final bool isPlaying;
   final bool isBuffering;
   final List<SubtitleTrack> subtitleTracks;
@@ -94,6 +97,8 @@ class SlotState {
   final List<MediaQualityOption> qualityOptions;
   final String? activeQualityLabel;
   final Map<String, String> activeHttpHeaders;
+
+  int get rotationDegrees => (rotationQuarterTurns % 4) * 90;
 
   bool get hasMedia => currentIndex >= 0 && currentIndex < playlist.length;
 
@@ -116,6 +121,7 @@ class SlotState {
     bool? isMuted,
     double? playbackRate,
     VideoAspectFit? fit,
+    int? rotationQuarterTurns,
     bool? isPlaying,
     bool? isBuffering,
     List<SubtitleTrack>? subtitleTracks,
@@ -139,6 +145,8 @@ class SlotState {
       isMuted: isMuted ?? this.isMuted,
       playbackRate: playbackRate ?? this.playbackRate,
       fit: fit ?? this.fit,
+      rotationQuarterTurns:
+          (rotationQuarterTurns ?? this.rotationQuarterTurns) % 4,
       isPlaying: isPlaying ?? this.isPlaying,
       isBuffering: isBuffering ?? this.isBuffering,
       subtitleTracks: subtitleTracks ?? this.subtitleTracks,

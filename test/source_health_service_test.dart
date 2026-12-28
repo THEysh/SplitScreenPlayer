@@ -499,12 +499,23 @@ void main() {
       );
       expect(stripped, 'ga=abc; CLIPSHARE=123; USERNAME=foo');
       expect(Porn91Resolver.stripBrowserBoundCookies('cf_clearance=only'), isNull);
-      // 已登录态页面直接输出明文 <source> 标签（无 strencode2）也应正常解析
+      // 忽略 HTML 注释里的假蜜罐链接（如 358999.mp4），优先提取 var vbF0=strencode2(...) 真视频源
+      final encodedReal = Uri.encodeComponent(
+        "<source src='https://la.btc620.com/mp43/1270459.mp4?st=real' type='video/mp4'>",
+      );
       expect(
         Porn91Resolver.parseSourceUrl(
-          '<video><source type="video/mp4" src="https://cdn.91p52.com/mp43/123.mp4?st=ok"></video>',
+          '<!-- <source src="https://ccm.91p52.com/358999.mp4" type="video/mp4"> -->'
+          '<script>var vbF0=strencode2("$encodedReal");</script>',
         ),
-        'https://cdn.91p52.com/mp43/123.mp4?st=ok',
+        'https://la.btc620.com/mp43/1270459.mp4?st=real',
+      );
+      // 仅存在 HTML 注释蜜罐时必须返回 null，不能误命中假视频
+      expect(
+        Porn91Resolver.parseSourceUrl(
+          '<!-- <source src="https://ccm.91p52.com/358999.mp4" type="video/mp4"> -->',
+        ),
+        isNull,
       );
 
       final p91Store = CookieStore.fromSources(
