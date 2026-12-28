@@ -3,6 +3,54 @@ import 'layout_state.dart';
 import 'media_item.dart';
 import 'slot_state.dart';
 
+/// 用户保存的自定义自由网格模板
+class SavedGridTemplate {
+  const SavedGridTemplate({
+    required this.id,
+    required this.name,
+    required this.rows,
+    required this.columns,
+    required this.cells,
+  });
+
+  final String id;
+  final String name;
+  final int rows;
+  final int columns;
+  final List<GridCellSpec> cells;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'rows': rows,
+        'columns': columns,
+        'cells': cells.map((e) => e.toJson()).toList(),
+      };
+
+  factory SavedGridTemplate.fromJson(Map<String, dynamic> json) {
+    final rows = ((json['rows'] as num?)?.toInt() ?? 2).clamp(1, 4);
+    final columns = ((json['columns'] as num?)?.toInt() ?? 2).clamp(1, 4);
+    final rawCells = json['cells'];
+    final parsedCells = rawCells is List
+        ? rawCells
+            .whereType<Map<String, dynamic>>()
+            .map(GridCellSpec.fromJson)
+            .toList(growable: false)
+        : const <GridCellSpec>[];
+
+    return SavedGridTemplate(
+      id: (json['id'] as String?) ??
+          DateTime.now().microsecondsSinceEpoch.toString(),
+      name: (json['name'] as String?) ?? '自定义网格',
+      rows: rows,
+      columns: columns,
+      cells: parsedCells.isNotEmpty
+          ? parsedCells
+          : GridCellSpec.uniform(rows: rows, columns: columns),
+    );
+  }
+}
+
 /// 应用级持久化设置
 class AppSettings {
   const AppSettings({
@@ -11,6 +59,7 @@ class AppSettings {
     this.backgroundPolicy = BackgroundPolicy.pauseAll,
     this.rememberLastSession = true,
     this.favoriteSources = const [],
+    this.customGridTemplates = const [],
   });
 
   final SplitLayoutType defaultLayout;
@@ -18,6 +67,7 @@ class AppSettings {
   final BackgroundPolicy backgroundPolicy;
   final bool rememberLastSession;
   final List<MediaItem> favoriteSources;
+  final List<SavedGridTemplate> customGridTemplates;
 
   AppSettings copyWith({
     SplitLayoutType? defaultLayout,
@@ -25,6 +75,7 @@ class AppSettings {
     BackgroundPolicy? backgroundPolicy,
     bool? rememberLastSession,
     List<MediaItem>? favoriteSources,
+    List<SavedGridTemplate>? customGridTemplates,
   }) {
     return AppSettings(
       defaultLayout: defaultLayout ?? this.defaultLayout,
@@ -32,6 +83,7 @@ class AppSettings {
       backgroundPolicy: backgroundPolicy ?? this.backgroundPolicy,
       rememberLastSession: rememberLastSession ?? this.rememberLastSession,
       favoriteSources: favoriteSources ?? this.favoriteSources,
+      customGridTemplates: customGridTemplates ?? this.customGridTemplates,
     );
   }
 
@@ -41,6 +93,8 @@ class AppSettings {
         'backgroundPolicy': backgroundPolicy.name,
         'rememberLastSession': rememberLastSession,
         'favoriteSources': favoriteSources.map((e) => e.toJson()).toList(),
+        'customGridTemplates':
+            customGridTemplates.map((e) => e.toJson()).toList(),
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -53,6 +107,14 @@ class AppSettings {
             .toList(growable: false)
         : const <MediaItem>[];
 
+    final rawTemplates = json['customGridTemplates'];
+    final templates = rawTemplates is List
+        ? rawTemplates
+            .whereType<Map<String, dynamic>>()
+            .map(SavedGridTemplate.fromJson)
+            .toList(growable: false)
+        : const <SavedGridTemplate>[];
+
     return AppSettings(
       defaultLayout: SplitLayoutType.fromName(json['defaultLayout'] as String?),
       defaultAudioPolicy:
@@ -61,6 +123,7 @@ class AppSettings {
           BackgroundPolicy.fromName(json['backgroundPolicy'] as String?),
       rememberLastSession: (json['rememberLastSession'] as bool?) ?? true,
       favoriteSources: favorites,
+      customGridTemplates: templates,
     );
   }
 }

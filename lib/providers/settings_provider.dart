@@ -107,6 +107,25 @@ class SettingsNotifier extends Notifier<AppSettings> {
     );
     await _storage.saveSettings(state);
   }
+
+  Future<void> saveCustomGridTemplate(SavedGridTemplate template) async {
+    state = state.copyWith(
+      customGridTemplates: List<SavedGridTemplate>.unmodifiable([
+        template,
+        ...state.customGridTemplates.where((e) => e.id != template.id),
+      ]),
+    );
+    await _storage.saveSettings(state);
+  }
+
+  Future<void> deleteCustomGridTemplate(String id) async {
+    state = state.copyWith(
+      customGridTemplates: List<SavedGridTemplate>.unmodifiable(
+        state.customGridTemplates.where((e) => e.id != id),
+      ),
+    );
+    await _storage.saveSettings(state);
+  }
 }
 
 final settingsProvider =

@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/layout_state.dart';
 
-/// 主工作区顶部工具栏：布局切换、自由网格入口、多路音频策略、一键静音、剪贴板检测、收起与设置
+/// 主工作区顶部工具栏：布局切换（点「自由网格」直接进入设计页）、多路音频策略、一键静音、剪贴板、收起与设置
 class WorkspaceTopToolbar extends StatelessWidget {
   const WorkspaceTopToolbar({
     super.key,
@@ -34,6 +34,7 @@ class WorkspaceTopToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isCompactScreen = MediaQuery.sizeOf(context).width < 520;
+    final isGridActive = layout.layoutType == SplitLayoutType.customGrid;
 
     return Container(
       padding: EdgeInsets.symmetric(
@@ -84,54 +85,15 @@ class WorkspaceTopToolbar extends StatelessWidget {
                     ),
                     const SizedBox(width: 12),
                   ],
-                  SegmentedButton<SplitLayoutType>(
-                    showSelectedIcon: false,
-                    style: ButtonStyle(
-                      visualDensity: VisualDensity.compact,
-                      textStyle: WidgetStateProperty.all(
-                        const TextStyle(fontSize: 12),
-                      ),
-                    ),
-                    segments: const [
-                      ButtonSegment(
-                        value: SplitLayoutType.twoEqual,
-                        icon: Icon(Icons.view_column_outlined, size: 16),
-                        label: Text('2窗分屏'),
-                      ),
-                      ButtonSegment(
-                        value: SplitLayoutType.threeEqual,
-                        icon: Icon(Icons.view_week_outlined, size: 16),
-                        label: Text('3窗等分'),
-                      ),
-                      ButtonSegment(
-                        value: SplitLayoutType.masterDetail,
-                        icon: Icon(Icons.dashboard_outlined, size: 16),
-                        label: Text('3窗主从'),
-                      ),
-                      ButtonSegment(
-                        value: SplitLayoutType.customGrid,
-                        icon: Icon(Icons.grid_on_rounded, size: 16),
-                        label: Text('自由网格'),
-                      ),
-                    ],
-                    selected: {layout.layoutType},
-                    onSelectionChanged: (selection) =>
-                        onLayoutChanged(selection.first),
+                  // 统一的 4 项布局栏：点击「自由网格」直接进入独立设计页（无需多余的第二个按钮）
+                  _LayoutModeBar(
+                    currentType: layout.layoutType,
+                    gridLabel: isGridActive
+                        ? '自由网格 (${layout.gridRows}×${layout.gridColumns})'
+                        : '自由网格',
+                    onSelectStandard: onLayoutChanged,
+                    onTapFreeGrid: onOpenGridDesigner,
                   ),
-                  if (layout.layoutType == SplitLayoutType.customGrid) ...[
-                    const SizedBox(width: 8),
-                    FilledButton.tonalIcon(
-                      style: FilledButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        textStyle: const TextStyle(fontSize: 12),
-                      ),
-                      onPressed: onOpenGridDesigner,
-                      icon: const Icon(Icons.tune_rounded, size: 16),
-                      label: Text(
-                        '设计网格 (${layout.gridRows}×${layout.gridColumns} · ${layout.gridCells.length}窗)',
-                      ),
-                    ),
-                  ],
                   const SizedBox(width: 12),
                   SegmentedButton<AudioPolicy>(
                     showSelectedIcon: false,
@@ -199,6 +161,116 @@ class WorkspaceTopToolbar extends StatelessWidget {
             onPressed: onOpenSettings,
             icon: const Icon(Icons.settings_outlined),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 自定义分段布局条：支持在已选中「自由网格」时再次点击重新进入设计页
+class _LayoutModeBar extends StatelessWidget {
+  const _LayoutModeBar({
+    required this.currentType,
+    required this.gridLabel,
+    required this.onSelectStandard,
+    required this.onTapFreeGrid,
+  });
+
+  final SplitLayoutType currentType;
+  final String gridLabel;
+  final ValueChanged<SplitLayoutType> onSelectStandard;
+  final VoidCallback onTapFreeGrid;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = <({
+      SplitLayoutType type,
+      IconData icon,
+      String label,
+      VoidCallback onTap,
+    })>[
+      (
+        type: SplitLayoutType.twoEqual,
+        icon: Icons.view_column_outlined,
+        label: '2窗分屏',
+        onTap: () => onSelectStandard(SplitLayoutType.twoEqual),
+      ),
+      (
+        type: SplitLayoutType.threeEqual,
+        icon: Icons.view_week_outlined,
+        label: '3窗等分',
+        onTap: () => onSelectStandard(SplitLayoutType.threeEqual),
+      ),
+      (
+        type: SplitLayoutType.masterDetail,
+        icon: Icons.dashboard_outlined,
+        label: '3窗主从',
+        onTap: () => onSelectStandard(SplitLayoutType.masterDetail),
+      ),
+      (
+        type: SplitLayoutType.customGrid,
+        icon: Icons.grid_on_rounded,
+        label: gridLabel,
+        onTap: onTapFreeGrid,
+      ),
+    ];
+
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: const Color(0xFF334155)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0)
+              Container(
+                width: 1,
+                height: 28,
+                color: const Color(0xFF334155),
+              ),
+            Material(
+              color: currentType == items[i].type
+                  ? const Color(0xFF1E3A5F)
+                  : Colors.transparent,
+              child: InkWell(
+                onTap: items[i].onTap,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        items[i].icon,
+                        size: 15,
+                        color: currentType == items[i].type
+                            ? const Color(0xFF93C5FD)
+                            : Colors.white70,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        items[i].label,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: currentType == items[i].type
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                          color: currentType == items[i].type
+                              ? Colors.white
+                              : Colors.white70,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

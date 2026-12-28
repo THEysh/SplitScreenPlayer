@@ -12,7 +12,7 @@ import '../../providers/settings_provider.dart';
 import '../../providers/slot_providers.dart';
 import '../settings/settings_page.dart';
 import 'clipboard_quick_add_banner.dart';
-import 'grid_designer_dialog.dart';
+import 'grid_designer_page.dart';
 import 'split_layout_view.dart';
 import 'top_toolbar.dart';
 
@@ -193,10 +193,13 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
                               layout: layout,
                               audioPolicy: audioPolicy,
                               onLayoutChanged: layoutNotifier.setLayoutType,
-                              onOpenGridDesigner: () => showGridDesignerDialog(
-                                context: context,
-                                ref: ref,
-                              ),
+                              onOpenGridDesigner: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => const GridDesignerPage(),
+                                  ),
+                                );
+                              },
                               onAudioPolicyChanged: audioNotifier.setPolicy,
                               onSoloActive: () =>
                                   slotsNotifier.soloSlot(layout.activeSlotId),

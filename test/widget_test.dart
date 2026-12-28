@@ -297,7 +297,7 @@ void main() {
     });
   });
 
-  testWidgets('Workspace switches to customGrid and applies designer preset', (
+  testWidgets('Tapping 自由网格 opens full-page GridDesignerPage and saves template', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1280, 760);
@@ -310,24 +310,36 @@ void main() {
     await tester.pumpWidget(const ProviderScope(child: SplitScreenPlayerApp()));
     await tester.pumpAndSettle();
 
+    // 顶部不再有冗余的「设计网格」按钮
+    expect(find.textContaining('设计网格'), findsNothing);
+
+    // 点击「自由网格」直接进入独立全屏设计页
     await tester.tap(find.text('自由网格'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('设计网格 (2×2 · 4窗)'), findsOneWidget);
-    expect(find.textContaining('窗口 4'), findsWidgets);
-
-    await tester.tap(find.textContaining('设计网格'));
-    await tester.pumpAndSettle();
-    expect(find.text('自由网格设计器'), findsOneWidget);
+    expect(find.text('内置快捷模板'), findsOneWidget);
 
     await tester.tap(find.text('1大+5小 (3×3)'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('应用网格布局'));
-    await tester.pumpAndSettle();
 
-    expect(find.textContaining('设计网格 (3×3 · 6窗)'), findsOneWidget);
+    // 保存为自定义模板
+    await tester.tap(find.text('保存模板'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.text('我的自定义模板 (1)'), findsOneWidget);
+
+    // 应用并播放，返回主工作区
+    await tester.tap(find.text('应用并播放'));
+    await tester.pumpAndSettle();
+    expect(find.text('自由网格 (3×3)'), findsOneWidget);
+
+    // 在自由网格模式下再次点击「自由网格 (3×3)」可重新进入设计页
+    await tester.tap(find.text('自由网格 (3×3)'));
+    await tester.pumpAndSettle();
+    expect(find.text('内置快捷模板'), findsOneWidget);
   });
 
-  testWidgets('iPhone 375x812 portrait renders all dialogs with zero overflow', (
+  testWidgets('iPhone 375x812 portrait renders all pages & dialogs with zero overflow', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(375, 812);
@@ -340,26 +352,20 @@ void main() {
     await tester.pumpWidget(const ProviderScope(child: SplitScreenPlayerApp()));
     await tester.pumpAndSettle();
 
-    // 切换到自由网格并打开网格设计器
+    // 点击「自由网格」直接进入全屏设计页
     await tester.ensureVisible(find.text('自由网格'));
     await tester.tap(find.text('自由网格'));
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.textContaining('设计网格'));
-    await tester.tap(find.textContaining('设计网格'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('自由网格设计器'), findsOneWidget);
     expect(find.text('行数：'), findsOneWidget);
     expect(find.text('列数：'), findsOneWidget);
-    // 验证列数 + 按钮可见且可点击（不会被遮挡）
     final addIcons = find.byIcon(Icons.add_circle_outline);
     expect(addIcons, findsNWidgets(2));
     await tester.tap(addIcons.last);
     await tester.pumpAndSettle();
-    expect(find.text('6 窗'), findsOneWidget);
+    expect(find.textContaining('6窗'), findsWidgets);
 
-    await tester.tap(find.text('应用网格布局'));
+    await tester.tap(find.text('应用'));
     await tester.pumpAndSettle();
 
     // 打开设置页及添加常用源弹窗
@@ -453,19 +459,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 切换所有布局模式验证零溢出
-      for (final label in const ['3窗等分', '3窗主从', '自由网格']) {
+      // 切换常规布局模式验证零溢出
+      for (final label in const ['3窗等分', '3窗主从']) {
         await tester.ensureVisible(find.text(label));
         await tester.tap(find.text(label));
         await tester.pumpAndSettle();
       }
 
-      // 打开网格设计器并关闭
-      await tester.ensureVisible(find.textContaining('设计网格'));
-      await tester.tap(find.textContaining('设计网格'));
+      // 点击「自由网格」进入独立设计页并应用返回
+      await tester.ensureVisible(find.textContaining('自由网格'));
+      await tester.tap(find.textContaining('自由网格'));
       await tester.pumpAndSettle();
-      expect(find.text('自由网格设计器'), findsOneWidget);
-      await tester.tap(find.text('取消'));
+      expect(find.text('内置快捷模板'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.play_arrow_rounded));
       await tester.pumpAndSettle();
 
       // 收起并展开顶部工具栏
