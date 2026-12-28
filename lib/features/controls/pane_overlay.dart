@@ -133,6 +133,7 @@ class PaneOverlay extends ConsumerWidget {
                   effectivelyMuted: effectivelyMuted,
                   suppressedByPolicy: suppressedByPolicy,
                   isFullscreen: isFullscreen,
+                  controlsVisible: showControls,
                 ),
               ],
             ),

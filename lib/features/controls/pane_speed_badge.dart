@@ -22,11 +22,15 @@ class PaneSpeedBadge extends StatefulWidget {
     super.key,
     required this.player,
     required this.isNetwork,
+    this.enabled = true,
     this.prefix,
   });
 
   final Player player;
   final bool isNetwork;
+
+  /// 控制栏隐藏时置为 false，自动暂停 1s 轮询以节省主线程与电量
+  final bool enabled;
 
   /// 可选前缀（例如缓冲态传入 `'缓冲中'`，显示为 `缓冲中 · 1.2 MB/s`）
   final String? prefix;
@@ -49,8 +53,12 @@ class _PaneSpeedBadgeState extends State<PaneSpeedBadge> {
   void didUpdateWidget(covariant PaneSpeedBadge oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.player != widget.player ||
-        oldWidget.isNetwork != widget.isNetwork) {
-      _bytesPerSec = 0;
+        oldWidget.isNetwork != widget.isNetwork ||
+        oldWidget.enabled != widget.enabled) {
+      if (oldWidget.player != widget.player ||
+          oldWidget.isNetwork != widget.isNetwork) {
+        _bytesPerSec = 0;
+      }
       _restartTimer();
     }
   }
@@ -58,7 +66,7 @@ class _PaneSpeedBadgeState extends State<PaneSpeedBadge> {
   void _restartTimer() {
     _timer?.cancel();
     _timer = null;
-    if (!widget.isNetwork) return;
+    if (!widget.isNetwork || !widget.enabled) return;
     _pollSpeed();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _pollSpeed());
   }

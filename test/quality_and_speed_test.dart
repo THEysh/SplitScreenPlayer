@@ -1,6 +1,9 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:split_screen_player/core/models/media_quality_option.dart';
+import 'package:split_screen_player/core/models/slot_state.dart';
 import 'package:split_screen_player/core/models/video_quality.dart';
+import 'package:split_screen_player/providers/clipboard_banner_provider.dart';
 import 'package:split_screen_player/core/services/resolvers/bilibili_dash_parser.dart';
 import 'package:split_screen_player/core/services/resolvers/cobalt_api_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/douyin_live_resolver.dart';
@@ -192,6 +195,40 @@ void main() {
       );
       expect(body['videoQuality'], '720');
       expect(CobaltApiResolver.standardQualities.length, 5);
+    });
+  });
+
+  group('ClipboardBannerNotifier & SlotState rotation', () {
+    test('dismiss/markHandled prevents duplicate re-detection until forced', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(clipboardBannerProvider.notifier);
+
+      const url = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+      notifier.setDetected(url);
+      expect(container.read(clipboardBannerProvider).detectedUrl, url);
+
+      notifier.dismiss();
+      expect(container.read(clipboardBannerProvider).detectedUrl, isNull);
+      // 同一链接在未 force 时不会反复弹出
+      notifier.setDetected(url);
+      expect(container.read(clipboardBannerProvider).detectedUrl, isNull);
+      // 手动点击检测按钮（force: true）时可再次展示
+      notifier.setDetected(url, force: true);
+      expect(container.read(clipboardBannerProvider).detectedUrl, url);
+    });
+
+    test('SlotState cycles rotation degrees 0 -> 90 -> 180 -> 270 -> 0', () {
+      var slot = const SlotState(slotId: 0);
+      expect(slot.rotationDegrees, 0);
+      slot = slot.copyWith(rotationQuarterTurns: slot.rotationQuarterTurns + 1);
+      expect(slot.rotationDegrees, 90);
+      slot = slot.copyWith(rotationQuarterTurns: slot.rotationQuarterTurns + 1);
+      expect(slot.rotationDegrees, 180);
+      slot = slot.copyWith(rotationQuarterTurns: slot.rotationQuarterTurns + 1);
+      expect(slot.rotationDegrees, 270);
+      slot = slot.copyWith(rotationQuarterTurns: slot.rotationQuarterTurns + 1);
+      expect(slot.rotationDegrees, 0);
     });
   });
 }

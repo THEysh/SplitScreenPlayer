@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/models/layout_state.dart';
 import '../../core/services/platform_actions_service.dart';
 import '../../core/utils/video_url_detector.dart';
+import '../../providers/clipboard_banner_provider.dart';
 import '../../providers/download_provider.dart';
 import '../../providers/layout_provider.dart';
 import '../../providers/settings_provider.dart';
@@ -30,8 +31,6 @@ class WorkspacePage extends ConsumerStatefulWidget {
 
 class _WorkspacePageState extends ConsumerState<WorkspacePage> {
   late final AppLifecycleListener _lifecycleListener;
-  String? _detectedClipboardUrl;
-  String? _lastHandledClipboardUrl;
   OrientationLockMode _orientationLock = OrientationLockMode.auto;
 
   @override
@@ -71,6 +70,12 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
     if (!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST') && !force) {
       return;
     }
+    // 非手动触发时：若当前有弹窗/二级页打开，或横幅已显示，跳过读剪贴板（防 iOS 反复弹系统粘贴框抢焦点）
+    if (!force) {
+      final isTopRoute = ModalRoute.of(context)?.isCurrent ?? true;
+      if (!isTopRoute) return;
+      if (ref.read(clipboardBannerProvider).detectedUrl != null) return;
+    }
     try {
       final data = await Clipboard.getData(Clipboard.kTextPlain);
       final url = extractVideoUrlFromText(data?.text);
@@ -86,31 +91,24 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
         }
         return;
       }
-      if (!force && url == _lastHandledClipboardUrl) return;
-      setState(() => _detectedClipboardUrl = url);
+      ref.read(clipboardBannerProvider.notifier).setDetected(url, force: force);
     } catch (_) {
       // 忽略系统剪贴板权限拒绝或平台限制
     }
   }
 
   Future<void> _openClipboardInSlot(int slotId) async {
-    final url = _detectedClipboardUrl;
+    final url = ref.read(clipboardBannerProvider).detectedUrl;
     if (url == null) return;
     final item = ref.read(mediaPickerProvider).fromNetworkUrl(url);
-    setState(() {
-      _lastHandledClipboardUrl = url;
-      _detectedClipboardUrl = null;
-    });
+    ref.read(clipboardBannerProvider.notifier).markHandled(url);
     await ref.read(slotsProvider.notifier).openMedia(slotId, item);
   }
 
   void _downloadClipboardUrl() {
-    final url = _detectedClipboardUrl;
+    final url = ref.read(clipboardBannerProvider).detectedUrl;
     if (url == null) return;
-    setState(() {
-      _lastHandledClipboardUrl = url;
-      _detectedClipboardUrl = null;
-    });
+    ref.read(clipboardBannerProvider.notifier).markHandled(url);
     ref.read(downloadsProvider.notifier).startDownload(
           sourceUrl: url,
           title: summarizeVideoUrl(url),
@@ -124,10 +122,7 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
   }
 
   void _dismissClipboardBanner() {
-    setState(() {
-      _lastHandledClipboardUrl = _detectedClipboardUrl;
-      _detectedClipboardUrl = null;
-    });
+    ref.read(clipboardBannerProvider.notifier).dismiss();
   }
 
   int _resolveEmptyOrActiveSlot(LayoutState layout) {
@@ -166,6 +161,9 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
       isToolbarVisible: layoutSlice.isToolbarVisible,
     );
     final audioPolicy = ref.watch(audioPolicyProvider);
+    final detectedClipboardUrl = ref.watch(
+      clipboardBannerProvider.select((s) => s.detectedUrl),
+    );
     final activeDownloadCount = ref.watch(
       downloadsProvider.select(
         (tasks) => tasks.where((t) => t.status.isActive).length,
@@ -289,9 +287,9 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
                               key: ValueKey('top_toolbar_hidden'),
                             ),
                     ),
-                    if (_detectedClipboardUrl != null)
+                    if (detectedClipboardUrl != null)
                       ClipboardQuickAddBanner(
-                        url: _detectedClipboardUrl!,
+                        url: detectedClipboardUrl,
                         visibleSlotIds: layout.visibleSlotIds,
                         emptyTargetSlotId: _resolveEmptyOrActiveSlot(layout),
                         onAddToSlot: _openClipboardInSlot,

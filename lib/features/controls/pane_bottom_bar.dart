@@ -22,6 +22,7 @@ class PaneBottomBar extends ConsumerWidget {
     required this.effectivelyMuted,
     required this.suppressedByPolicy,
     required this.isFullscreen,
+    this.controlsVisible = true,
   });
 
   final SlotState slot;
@@ -29,6 +30,7 @@ class PaneBottomBar extends ConsumerWidget {
   final bool effectivelyMuted;
   final bool suppressedByPolicy;
   final bool isFullscreen;
+  final bool controlsVisible;
 
   static const _playbackRates = <double>[0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 
@@ -140,12 +142,16 @@ class PaneBottomBar extends ConsumerWidget {
                   if (!isCompact &&
                       slot.currentMedia?.sourceType ==
                           MediaSourceType.networkUrl)
-                    PaneSpeedBadge(player: player, isNetwork: true),
+                    PaneSpeedBadge(
+                      player: player,
+                      isNetwork: true,
+                      enabled: controlsVisible,
+                    ),
                   PaneQualityButton(slot: slot, player: player),
+                  _buildRotateButton(slotsNotifier),
                   _buildSpeedMenu(slotsNotifier),
                   if (!isCompact) ...[
                     _buildAspectFitButton(slotsNotifier),
-                    _buildRotateButton(slotsNotifier),
                     _buildSubtitleMenu(ref, slotsNotifier),
                     if (slot.currentMedia?.sourceType ==
                             MediaSourceType.networkUrl &&
@@ -216,6 +222,8 @@ class PaneBottomBar extends ConsumerWidget {
       key: Key('pane-rotate-${slot.slotId}'),
       tooltip: deg == 0 ? '顺时针旋转 90°' : '当前已旋转 $deg°（点击继续旋转 90°）',
       iconSize: 17,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
       visualDensity: VisualDensity.compact,
       onPressed: () => slotsNotifier.rotateClockwise(slot.slotId),
       icon: Icon(

@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/media_item.dart';
+import '../../core/utils/video_url_detector.dart';
+import '../../providers/clipboard_banner_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../iptv/iptv_sheet.dart';
 
@@ -44,6 +46,20 @@ class _MediaSourceDialogState extends ConsumerState<_MediaSourceDialog> {
   bool _saveToFavorites = false;
   String? _errorText;
   bool _isPicking = false;
+  String? _clipboardSuggestion;
+
+  @override
+  void initState() {
+    super.initState();
+    final pending = ref.read(clipboardBannerProvider).detectedUrl;
+    if (pending != null && pending.isNotEmpty) {
+      _clipboardSuggestion = pending;
+      // 打开手动导入弹窗时自动收起顶部横幅，避免 iOS 焦点与粘贴弹窗冲突
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) ref.read(clipboardBannerProvider.notifier).dismiss();
+      });
+    }
+  }
 
   static const _sampleStreams = <({String label, String url})>[
     (
@@ -95,16 +111,19 @@ class _MediaSourceDialogState extends ConsumerState<_MediaSourceDialog> {
   }
 
   Future<void> _submitUrl() async {
-    // 自动清洗粘贴时可能附带的引号、首尾空格与换行符
-    final raw = _urlController.text
-        .trim()
-        .replaceAll(RegExp(r'^[\s"“”' "'" r']+|[\s"“”' "'" r']+$'), '')
-        .replaceAll(RegExp(r'[\r\n]+'), '');
+    // 优先提取分享口令中的视频链接（兼容抖音/B站/TikTok/X 整段分享文案），再回退清洗纯 URL
+    final extracted = extractVideoUrlFromText(_urlController.text);
+    final raw = extracted ??
+        _urlController.text
+            .trim()
+            .replaceAll(RegExp(r'^[\s"“”' "'" r']+|[\s"“”' "'" r']+$'), '')
+            .replaceAll(RegExp(r'[\r\n]+'), '');
     final uri = Uri.tryParse(raw);
     if (raw.isEmpty || uri == null || !uri.hasScheme) {
       setState(() => _errorText = '请输入有效的视频链接（例如 http:// 或 https://...）');
       return;
     }
+    ref.read(clipboardBannerProvider.notifier).markHandled(raw);
     final item = ref.read(mediaPickerProvider).fromNetworkUrl(
           raw,
           title: _titleController.text,
@@ -203,6 +222,29 @@ class _MediaSourceDialogState extends ConsumerState<_MediaSourceDialog> {
                 '网络视频 URL（支持 MP4 / MKV / HLS / Jellyfin / B站与直播 / YouTube / X）',
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
               ),
+              if (_clipboardSuggestion != null) ...[
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: ActionChip(
+                    avatar: const Icon(
+                      Icons.content_paste_go_rounded,
+                      size: 15,
+                      color: Color(0xFF60A5FA),
+                    ),
+                    label: Text(
+                      '填入剪贴板：${summarizeVideoUrl(_clipboardSuggestion!)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    onPressed: () {
+                      _urlController.text = _clipboardSuggestion!;
+                      setState(() => _errorText = null);
+                    },
+                  ),
+                ),
+              ],
               const SizedBox(height: 8),
               TextField(
                 controller: _urlController,
