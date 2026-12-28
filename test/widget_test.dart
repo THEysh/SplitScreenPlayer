@@ -15,6 +15,7 @@ import 'package:split_screen_player/core/services/m3u_parser.dart';
 import 'package:split_screen_player/core/services/platform_actions_service.dart';
 import 'package:split_screen_player/core/services/resolvers/bilibili_live_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/cobalt_api_resolver.dart';
+import 'package:split_screen_player/core/services/resolvers/huya_live_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/youtube_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/yt_dlp_resolver.dart';
 import 'package:split_screen_player/core/services/storage_service.dart';
@@ -145,6 +146,24 @@ void main() {
       const biliLive = BilibiliLiveResolver();
       expect(biliLive.canResolve('https://live.bilibili.com/21452505'), isTrue);
       expect(biliLive.summarize('https://live.bilibili.com/21452505'), 'B站直播 · #21452505');
+
+      const huya = HuyaLiveResolver();
+      expect(huya.canResolve('https://www.huya.com/216357'), isTrue);
+      expect(huya.canResolve('https://www.huya.com/lpl'), isTrue);
+      expect(huya.canResolve('https://www.huya.com/g/lol'), isFalse);
+      expect(huya.summarize('https://www.huya.com/216357'), '虎牙直播 · 216357');
+      final signed = HuyaLiveResolver.buildSignedAntiCode(
+        streamName: 'test_stream',
+        rawAntiCode:
+            'wsSecret=old&wsTime=6b3340a5&fm=RFdxOEJjSjNoNkRKdDZUWV8kMF8kMV8kMl8kMw%3D%3D&ctype=tars_mp&fs=bgct&t=102',
+        nowMsOverride: 1700000000000,
+        uidOverride: 1460000000001,
+      );
+      final signedParams = Uri.splitQueryString(signed);
+      expect(signedParams['wsSecret']?.length, 32);
+      expect(signedParams['u'], '1460000000001');
+      expect(signedParams['seqid'], '3160000000001');
+      expect(signedParams['ctype'], 'tars_mp');
 
       const yt = YouTubeResolver();
       expect(yt.canResolve('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), isTrue);

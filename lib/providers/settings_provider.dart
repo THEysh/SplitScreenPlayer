@@ -21,15 +21,25 @@ final mediaPickerProvider = Provider<MediaPickerService>((ref) {
   return MediaPickerService();
 });
 
-/// 网页视频解析服务（响应设置变更自动重建：内置 B站/B站直播/X/YouTube + 桌面 yt-dlp + 全端 Cobalt）
+/// 网页视频解析服务（精准订阅解析器配置，修改收藏/布局/更新源等无关设置时不重建）
 final webVideoResolverProvider = Provider<WebVideoResolver>((ref) {
-  final settings = ref.watch(settingsProvider);
+  final cfg = ref.watch(
+    settingsProvider.select(
+      (s) => (
+        enableYtDlp: s.enableYtDlp,
+        ytDlpPath: s.ytDlpPath,
+        cobaltApiUrl: s.cobaltApiUrl,
+        cobaltApiKey: s.cobaltApiKey,
+        preferOpenSourceResolvers: s.preferOpenSourceResolvers,
+      ),
+    ),
+  );
   return WebVideoResolver.fromConfig(
-    enableYtDlp: settings.enableYtDlp,
-    ytDlpPath: settings.ytDlpPath,
-    cobaltApiUrl: settings.cobaltApiUrl,
-    cobaltApiKey: settings.cobaltApiKey,
-    preferOpenSourceResolvers: settings.preferOpenSourceResolvers,
+    enableYtDlp: cfg.enableYtDlp,
+    ytDlpPath: cfg.ytDlpPath,
+    cobaltApiUrl: cfg.cobaltApiUrl,
+    cobaltApiKey: cfg.cobaltApiKey,
+    preferOpenSourceResolvers: cfg.preferOpenSourceResolvers,
   );
 });
 

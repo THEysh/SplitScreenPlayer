@@ -2,6 +2,7 @@ import 'platform_actions_service.dart';
 import 'resolvers/bilibili_live_resolver.dart';
 import 'resolvers/bilibili_resolver.dart';
 import 'resolvers/cobalt_api_resolver.dart';
+import 'resolvers/huya_live_resolver.dart';
 import 'resolvers/twitter_resolver.dart';
 import 'resolvers/video_source_resolver.dart';
 import 'resolvers/youtube_resolver.dart';
@@ -21,6 +22,7 @@ class WebVideoResolver {
               const <VideoSourceResolver>[
                 BilibiliResolver(),
                 BilibiliLiveResolver(),
+                HuyaLiveResolver(),
                 TwitterResolver(),
                 YouTubeResolver(),
               ],

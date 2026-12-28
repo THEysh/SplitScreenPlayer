@@ -102,6 +102,14 @@ class PlayerPoolService {
   /// 获取已创建的槽位实例（尚未加载视频时为 null）
   PlayerSlotInstance? getSlotOrNull(int slotId) => _instances[slotId];
 
+  /// 释放单个空闲槽位的播放器实例与 GPU 纹理（仅在主动关闭槽位时调用，切布局/换位不调用）
+  Future<void> disposeSlot(int slotId) async {
+    final instance = _instances.remove(slotId);
+    if (instance != null) {
+      await instance.dispose();
+    }
+  }
+
   /// 释放所有已创建的播放器实例
   Future<void> disposeAll() async {
     final instances = _instances.values.toList(growable: false);

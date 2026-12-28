@@ -140,7 +140,31 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
 
   @override
   Widget build(BuildContext context) {
-    final layout = ref.watch(layoutProvider);
+    // 精准订阅：排除分割条比例字段，避免拖拽分割条时 60fps 重建顶部工具栏与工作区框架
+    final layoutSlice = ref.watch(
+      layoutProvider.select(
+        (s) => (
+          layoutType: s.layoutType,
+          slotOrder: s.slotOrder,
+          activeSlotId: s.activeSlotId,
+          fullscreenSlotId: s.fullscreenSlotId,
+          gridRows: s.gridRows,
+          gridColumns: s.gridColumns,
+          gridCells: s.gridCells,
+          isToolbarVisible: s.isToolbarVisible,
+        ),
+      ),
+    );
+    final layout = LayoutState(
+      layoutType: layoutSlice.layoutType,
+      slotOrder: layoutSlice.slotOrder,
+      activeSlotId: layoutSlice.activeSlotId,
+      fullscreenSlotId: layoutSlice.fullscreenSlotId,
+      gridRows: layoutSlice.gridRows,
+      gridColumns: layoutSlice.gridColumns,
+      gridCells: layoutSlice.gridCells,
+      isToolbarVisible: layoutSlice.isToolbarVisible,
+    );
     final audioPolicy = ref.watch(audioPolicyProvider);
     final activeDownloadCount = ref.watch(
       downloadsProvider.select(

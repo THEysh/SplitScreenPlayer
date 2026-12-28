@@ -34,6 +34,12 @@ class _IptvSheetState extends ConsumerState<_IptvSheet> {
   String _selectedGroup = '全部';
   final Map<String, IptvChannel> _selectedByUrl = {};
 
+  List<IptvChannel>? _cachedSourceChannels;
+  Set<String> _cachedGroups = const {'全部'};
+  String? _cachedFilterGroup;
+  String? _cachedFilterQuery;
+  List<IptvChannel> _cachedFiltered = const [];
+
   @override
   void initState() {
     super.initState();
@@ -112,20 +118,20 @@ class _IptvSheetState extends ConsumerState<_IptvSheet> {
 
     if (mounted) Navigator.of(context).pop();
 
-    for (var i = 0; i < count; i++) {
-      final ch = selectedList[i];
-      final item = picker.fromNetworkUrl(
-        ch.url,
-        title: ch.name,
-        httpHeaders: ch.httpHeaders,
-        isLive: true,
-      );
-      await slotsNotifier.openMedia(
-        targetOrder[i],
-        item,
-        activateSlot: i == 0,
-      );
-    }
+    // 并发填窗：多路直播同时建连起播，避免串行等待累加耗时
+    await Future.wait([
+      for (var i = 0; i < count; i++)
+        slotsNotifier.openMedia(
+          targetOrder[i],
+          picker.fromNetworkUrl(
+            selectedList[i].url,
+            title: selectedList[i].name,
+            httpHeaders: selectedList[i].httpHeaders,
+            isLive: true,
+          ),
+          activateSlot: i == 0,
+        ),
+    ]);
   }
 
   void _toggleChannelSelection(IptvChannel channel) {
@@ -146,19 +152,30 @@ class _IptvSheetState extends ConsumerState<_IptvSheet> {
       layoutProvider.select((l) => l.visibleSlotIds.length),
     );
 
-    final groups = <String>{'全部', for (final c in iptv.channels) c.group};
+    if (!identical(_cachedSourceChannels, iptv.channels)) {
+      _cachedSourceChannels = iptv.channels;
+      _cachedGroups = <String>{'全部', for (final c in iptv.channels) c.group};
+      _cachedFilterGroup = null;
+      _cachedFilterQuery = null;
+    }
+    final groups = _cachedGroups;
     final activeGroup = groups.contains(_selectedGroup) ? _selectedGroup : '全部';
     final query = _searchController.text.trim().toLowerCase();
 
-    final filtered = iptv.channels.where((c) {
-      if (activeGroup != '全部' && c.group != activeGroup) return false;
-      if (query.isNotEmpty &&
-          !c.name.toLowerCase().contains(query) &&
-          !c.group.toLowerCase().contains(query)) {
-        return false;
-      }
-      return true;
-    }).toList(growable: false);
+    if (_cachedFilterGroup != activeGroup || _cachedFilterQuery != query) {
+      _cachedFilterGroup = activeGroup;
+      _cachedFilterQuery = query;
+      _cachedFiltered = iptv.channels.where((c) {
+        if (activeGroup != '全部' && c.group != activeGroup) return false;
+        if (query.isNotEmpty &&
+            !c.name.toLowerCase().contains(query) &&
+            !c.group.toLowerCase().contains(query)) {
+          return false;
+        }
+        return true;
+      }).toList(growable: false);
+    }
+    final filtered = _cachedFiltered;
 
     final sheetHeight =
         (MediaQuery.sizeOf(context).height * 0.78).clamp(360.0, 640.0);

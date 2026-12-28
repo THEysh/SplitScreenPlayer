@@ -81,6 +81,8 @@ class YtDlpResolver implements VideoSourceResolver {
           rawUrl.trim(),
         ],
         runInShell: Platform.isWindows && !File(bin).existsSync(),
+        stdoutEncoding: const Utf8Codec(allowMalformed: true),
+        stderrEncoding: systemEncoding,
       ).timeout(const Duration(seconds: 25));
     } on ProcessException {
       throw const FormatException(
@@ -124,7 +126,9 @@ class YtDlpResolver implements VideoSourceResolver {
     required String fallbackTitle,
   }) {
     final title = (json['title'] as String?)?.trim();
-    final isLive = (json['is_live'] as bool?) ?? false;
+    final extractor = ((json['extractor'] as String?) ?? '').toLowerCase();
+    final isLive = (json['is_live'] as bool?) ??
+        (extractor.contains(':live') || extractor.endsWith('live'));
 
     String? streamUrl = (json['url'] as String?)?.trim();
     Map<String, String> headers = _extractHeaders(json['http_headers']);

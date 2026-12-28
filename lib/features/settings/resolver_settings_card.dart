@@ -18,6 +18,10 @@ class ResolverSettingsCard extends ConsumerStatefulWidget {
 }
 
 class _ResolverSettingsCardState extends ConsumerState<ResolverSettingsCard> {
+  static String? _cachedYtDlpVersion;
+  static String? _cachedYtDlpPath;
+  static bool _hasCheckedOnce = false;
+
   String? _ytDlpVersion;
   bool _checkingYtDlp = false;
 
@@ -26,7 +30,12 @@ class _ResolverSettingsCardState extends ConsumerState<ResolverSettingsCard> {
     super.initState();
     if (PlatformActionsService.isDesktop &&
         !Platform.environment.containsKey('FLUTTER_TEST')) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _detectYtDlp());
+      final currentPath = ref.read(settingsProvider).ytDlpPath;
+      if (_hasCheckedOnce && _cachedYtDlpPath == currentPath) {
+        _ytDlpVersion = _cachedYtDlpVersion;
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _detectYtDlp());
+      }
     }
   }
 
@@ -35,6 +44,9 @@ class _ResolverSettingsCardState extends ConsumerState<ResolverSettingsCard> {
     setState(() => _checkingYtDlp = true);
     final customPath = ref.read(settingsProvider).ytDlpPath;
     final version = await YtDlpResolver.detectVersion(customPath: customPath);
+    _cachedYtDlpPath = customPath;
+    _cachedYtDlpVersion = version;
+    _hasCheckedOnce = true;
     if (!mounted) return;
     setState(() {
       _ytDlpVersion = version;

@@ -133,17 +133,23 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
 
     layoutNotifier.restoreFromSession(snapshot);
 
+    final restoreFutures = <Future<void>>[];
+
     for (final saved in snapshot.slots) {
       if (saved.slotId < 0 || saved.slotId >= PlayerPoolService.slotCount) {
         continue;
       }
-      final validItems = saved.playlist.where((item) {
+      final validItems = <MediaItem>[];
+      for (final item in saved.playlist) {
         if (item.sourceType == MediaSourceType.localFile ||
             item.sourceType == MediaSourceType.gallery) {
-          return File(item.uri).existsSync();
+          if (await File(item.uri).exists()) {
+            validItems.add(item);
+          }
+        } else if (item.uri.isNotEmpty) {
+          validItems.add(item);
         }
-        return item.uri.isNotEmpty;
-      }).toList(growable: false);
+      }
 
       final nextIndex = validItems.isEmpty
           ? -1
@@ -152,7 +158,7 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
       _updateSlot(
         saved.slotId,
         (slot) => slot.copyWith(
-          playlist: validItems,
+          playlist: List<MediaItem>.unmodifiable(validItems),
           currentIndex: nextIndex,
           loopMode: saved.loopMode,
           userVolume: saved.userVolume,
@@ -161,14 +167,20 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
       );
 
       if (nextIndex >= 0) {
-        await _openAtIndex(
-          slotId: saved.slotId,
-          playlist: validItems,
-          index: nextIndex,
-          autoPlay: false,
-          activateSlot: false,
+        restoreFutures.add(
+          _openAtIndex(
+            slotId: saved.slotId,
+            playlist: List<MediaItem>.unmodifiable(validItems),
+            index: nextIndex,
+            autoPlay: false,
+            activateSlot: false,
+          ),
         );
       }
+    }
+
+    if (restoreFutures.isNotEmpty) {
+      await Future.wait(restoreFutures);
     }
   }
 
@@ -488,14 +500,17 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
     _scheduleSessionSave();
   }
 
-  /// 关闭并清空某个窗口的视频源（同时使进行中的异步解析失效，防止旧流反写）
+  /// 关闭并清空某个窗口的视频源（同时使进行中的异步解析失效并释放底层 libmpv 与 GPU 纹理）
   Future<void> clearSlot(int slotId) async {
     _bumpGeneration(slotId);
     _playingLruOrder.remove(slotId);
-    final instance = _pool.getSlotOrNull(slotId);
-    if (instance != null) {
-      await instance.player.stop();
+    final subs = _subscriptions.remove(slotId);
+    if (subs != null) {
+      for (final sub in subs) {
+        await sub.cancel();
+      }
     }
+    await _pool.disposeSlot(slotId);
     _updateSlot(
       slotId,
       (slot) => slot.copyWith(
@@ -605,6 +620,11 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
     final player = instance.player;
     _subscriptions[slotId] = [
       player.stream.playing.listen((playing) {
+        final current = state[slotId];
+        if (current.isPlaying == playing &&
+            (!playing || current.errorMessage == null)) {
+          return;
+        }
         _updateSlot(
           slotId,
           (slot) => slot.copyWith(
@@ -616,6 +636,7 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
         _syncWakelock();
       }),
       player.stream.buffering.listen((buffering) {
+        if (state[slotId].isBuffering == buffering) return;
         _updateSlot(slotId, (slot) => slot.copyWith(isBuffering: buffering));
       }),
       player.stream.tracks.listen((tracks) {
