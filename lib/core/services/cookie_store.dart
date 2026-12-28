@@ -18,17 +18,13 @@ class CookieEntry {
 
   final String name;
   final String value;
-
   /// 已规范化的小写域名（不含前导点）
   final String domain;
-
   /// 规范化路径（至少以 / 开头）
   final String path;
-
   /// null 表示会话 Cookie
   final DateTime? expiresAt;
   final bool secure;
-
   /// true 表示仅精确匹配该主机；false 表示包含子域名
   final bool hostOnly;
 

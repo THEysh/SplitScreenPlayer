@@ -180,14 +180,8 @@ class _CookieSettingsSectionState extends ConsumerState<CookieSettingsSection> {
         title: const Text('清除登录凭证'),
         content: const Text('将清除 cookies.txt 路径与所有粘贴的 Cookie（不会删除磁盘上的 cookies.txt 文件）。'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('清除'),
-          ),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('清除')),
         ],
       ),
     );
