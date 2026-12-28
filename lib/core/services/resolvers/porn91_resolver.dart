@@ -41,7 +41,7 @@ class Porn91Resolver implements VideoSourceResolver {
     caseSensitive: false,
   );
   static final RegExp _sourcePattern = RegExp(
-    r'''<source\s+src=['"]([^'"]+)['"]''',
+    r'''<source\s+[^>]*src=['"]([^'"]+)['"]''',
     caseSensitive: false,
   );
   static final RegExp _titlePattern = RegExp(
@@ -87,7 +87,8 @@ class Porn91Resolver implements VideoSourceResolver {
     return null;
   }
 
-  /// 还原页面里的 strencode2 载荷并取第一个 `<source src>`
+  /// 还原页面里的 strencode2 载荷并取第一个 `<source src>`；
+  /// 已登录态页面常直接输出明文 `<source src="...mp4/m3u8">`，无 strencode2 时自动回退明文匹配。
   static String? parseSourceUrl(String html) {
     for (final match in _strencodePattern.allMatches(html)) {
       final raw = match.group(1)!;
@@ -100,6 +101,14 @@ class Porn91Resolver implements VideoSourceResolver {
       final source = _sourcePattern.firstMatch(decoded);
       if (source != null) {
         return source.group(1)!.replaceAll('&amp;', '&');
+      }
+    }
+    for (final match in _sourcePattern.allMatches(html)) {
+      final candidate = match.group(1)!.replaceAll('&amp;', '&').trim();
+      final lower = candidate.toLowerCase();
+      if (lower.startsWith('http') &&
+          (lower.contains('.mp4') || lower.contains('.m3u8'))) {
+        return candidate;
       }
     }
     return null;
@@ -190,8 +199,7 @@ class Porn91Resolver implements VideoSourceResolver {
     }
   }
 
-  bool _looksLikePlayablePage(String html) =>
-      html.contains('strencode2') && parseSourceUrl(html) != null;
+  bool _looksLikePlayablePage(String html) => parseSourceUrl(html) != null;
 
   static Uri _withCPageUrl(Uri uri, String token) {
     final params = Map<String, String>.from(uri.queryParameters);

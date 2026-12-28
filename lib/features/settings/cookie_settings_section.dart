@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/services/cookie_store.dart';
 import '../../core/services/cookie_transfer.dart';
 import '../../core/services/cookie_verifier.dart';
+import '../../providers/cookie_verify_provider.dart';
 import '../../providers/settings_provider.dart';
 import 'cookie_badge_grid.dart';
 import 'pasted_cookie_dialog.dart';
@@ -28,24 +29,9 @@ class _CookieSettingsSectionState extends ConsumerState<CookieSettingsSection> {
   static const _green = Color(0xFF4ADE80);
   static const _red = Color(0xFFF87171);
 
-  final Map<String, CookieVerifyResult> _verifyResults = {};
-  final CookieVerifier _verifier = const CookieVerifier();
-
   Future<void> _verifyDomain(String domain, {bool showFeedback = true}) async {
-    final normalized = domain.trim().toLowerCase().replaceFirst(RegExp(r'^\.+'), '');
-    if (normalized.isEmpty || !mounted) return;
-    setState(() {
-      _verifyResults[normalized] = const CookieVerifyResult(
-        state: CookieVerifyState.checking,
-        badgeSuffix: '验证中',
-        message: '正在核验登录凭证...',
-      );
-    });
-    final settings = ref.read(settingsProvider);
-    final store = CookieStore.fromSettings(settings);
-    final res = await _verifier.verify(normalized, store, settings);
-    if (!mounted) return;
-    setState(() => _verifyResults[normalized] = res);
+    final res = await ref.read(cookieVerifyProvider.notifier).verifyDomain(domain);
+    if (!mounted || res == null) return;
     if (showFeedback) _showSnack(res.message, seconds: 3);
   }
 
@@ -106,7 +92,7 @@ class _CookieSettingsSectionState extends ConsumerState<CookieSettingsSection> {
     final normalized = CookieTransfer.normalizeCookieInput(result.cookie);
     if (normalized.isEmpty) {
       await notifier.removePastedCookie(result.domain);
-      setState(() => _verifyResults.remove(result.domain.trim().toLowerCase()));
+      ref.read(cookieVerifyProvider.notifier).remove(result.domain);
       _showSnack('已移除 ${result.domain} 的登录凭证');
     } else {
       await notifier.setPastedCookie(result.domain, normalized);
@@ -166,12 +152,13 @@ class _CookieSettingsSectionState extends ConsumerState<CookieSettingsSection> {
     );
     if (confirmed != true || !mounted) return;
     await ref.read(settingsProvider.notifier).clearCookies();
-    if (mounted) setState(_verifyResults.clear);
+    ref.read(cookieVerifyProvider.notifier).clear();
   }
 
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
+    final verifyResults = ref.watch(cookieVerifyProvider);
     final store = CookieStore.fromSettings(settings);
     final hasAny = CookieStore.hasAnySource(settings) ||
         store.length > 0 ||
@@ -194,7 +181,7 @@ class _CookieSettingsSectionState extends ConsumerState<CookieSettingsSection> {
           const SizedBox(height: 10),
           CookiePlatformBadgeGrid(
             store: store,
-            verifyResults: _verifyResults,
+            verifyResults: verifyResults,
             onSelectDomain: (d) => _editPastedCookie(initialDomain: d),
           ),
           const SizedBox(height: 10),

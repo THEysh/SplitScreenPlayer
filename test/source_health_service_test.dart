@@ -499,6 +499,13 @@ void main() {
       );
       expect(stripped, 'ga=abc; CLIPSHARE=123; USERNAME=foo');
       expect(Porn91Resolver.stripBrowserBoundCookies('cf_clearance=only'), isNull);
+      // 已登录态页面直接输出明文 <source> 标签（无 strencode2）也应正常解析
+      expect(
+        Porn91Resolver.parseSourceUrl(
+          '<video><source type="video/mp4" src="https://cdn.91p52.com/mp43/123.mp4?st=ok"></video>',
+        ),
+        'https://cdn.91p52.com/mp43/123.mp4?st=ok',
+      );
 
       final p91Store = CookieStore.fromSources(
         pasted: const {'91porn.com': 'CLIPSHARE=123; USERNAME=foo; cf_clearance=abc'},
