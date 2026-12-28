@@ -305,21 +305,18 @@ class _VideoPaneState extends ConsumerState<VideoPane> {
     }
 
     return DropTarget(
-      acceptedKinds: const {DropItemKind.file},
-      onEnter: (_) => setState(() => _isFileDraggingOver = true),
-      onLeave: () => setState(() => _isFileDraggingOver = false),
-      onDrop: (details) async {
+      onDragEntered: (_) => setState(() => _isFileDraggingOver = true),
+      onDragExited: (_) => setState(() => _isFileDraggingOver = false),
+      onDragDone: (details) async {
         setState(() => _isFileDraggingOver = false);
         final picker = ref.read(mediaPickerProvider);
         final droppedItems = <MediaItem>[];
-        for (final dropItem in details.items) {
-          if (dropItem is DropFileItem) {
-            final path = dropItem.localPath;
-            if (path == null || path.isEmpty) continue;
-            droppedItems.add(
-              picker.fromLocalPath(path, title: dropItem.name),
-            );
-          }
+        for (final file in details.files) {
+          final path = file.path;
+          if (path.isEmpty) continue;
+          droppedItems.add(
+            picker.fromLocalPath(path, title: file.name),
+          );
         }
         if (droppedItems.isEmpty) return;
         final notifier = ref.read(slotsProvider.notifier);

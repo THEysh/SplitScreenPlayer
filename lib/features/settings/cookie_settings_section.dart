@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -33,9 +34,9 @@ class _CookieSettingsSectionState extends ConsumerState<CookieSettingsSection> {
 
   Future<void> _importCookiesTxt() async {
     try {
-      final picked = await FilePicker.platform.pickFiles(type: FileType.any);
+      final picked = await FilePicker.pickFile(type: FileType.any);
       if (picked == null || !mounted) return;
-      final path = picked.files.single.path;
+      final path = picked.path;
       if (path == null || path.isEmpty) {
         _showSnack('无法读取所选文件路径');
         return;
@@ -131,14 +132,15 @@ class _CookieSettingsSectionState extends ConsumerState<CookieSettingsSection> {
           !kIsWeb &&
           (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
       if (isDesktop) {
-        final path = await FilePicker.platform.saveFile(
+        final uri = await FilePicker.saveFile(
           dialogTitle: '导出 cookies.txt',
           fileName: 'cookies.txt',
-          type: FileType.any,
+          bytes: Uint8List.fromList(utf8.encode(content)),
+          mimeType: 'text/plain',
         );
-        if (path == null || path.isEmpty) return;
-        await File(path).writeAsString(content, flush: true);
-        _showSnack('已导出 $count 条 Cookie 到 $path', seconds: 3);
+        if (uri == null) return;
+        final saved = uri.scheme == 'file' ? uri.toFilePath() : uri.toString();
+        _showSnack('已导出 $count 条 Cookie 到 $saved', seconds: 3);
         return;
       }
       final path = await CookieTransfer.exportToFile(store);

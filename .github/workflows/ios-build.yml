@@ -3,7 +3,6 @@ name: Build iOS IPA (Unsigned / TestFlight)
 on:
   push:
     branches: [main, master]
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
       build_mode:

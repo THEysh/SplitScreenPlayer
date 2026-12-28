@@ -10,13 +10,12 @@ class MediaPickerService {
   }
 
   Future<List<MediaItem>> pickLocalVideos({bool allowMultiple = true}) async {
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.video,
-      allowMultiple: allowMultiple,
-    );
-    if (result == null || result.files.isEmpty) return const [];
+    final files = allowMultiple
+        ? await FilePicker.pickFiles(type: FileType.video)
+        : [?await FilePicker.pickFile(type: FileType.video)];
+    if (files.isEmpty) return const [];
     final items = <MediaItem>[];
-    for (final file in result.files) {
+    for (final file in files) {
       final path = file.path;
       if (path == null || path.isEmpty) continue;
       items.add(fromLocalPath(path, title: file.name));
@@ -25,41 +24,39 @@ class MediaPickerService {
   }
 
   Future<({String path, String name})?> pickSubtitleFile() async {
-    final result = await FilePicker.platform.pickFiles(
+    final file = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: const ['srt', 'ass', 'ssa', 'vtt', 'sub'],
-      allowMultiple: false,
     );
-    final file = result?.files.singleOrNull;
     final path = file?.path;
     if (path == null || path.isEmpty) return null;
     return (
       path: path,
-      name: file?.name.isNotEmpty == true ? file!.name : extractBasename(path),
+      name: file!.name.isNotEmpty ? file.name : extractBasename(path),
     );
   }
 
   /// 选择本地 M3U / M3U8 频道列表文件
   Future<({String path, String name})?> pickM3uFile() async {
-    final result = await FilePicker.platform.pickFiles(
+    final file = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: const ['m3u', 'm3u8', 'txt'],
-      allowMultiple: false,
     );
-    final file = result?.files.singleOrNull;
     final path = file?.path;
     if (path == null || path.isEmpty) return null;
     return (
       path: path,
-      name: file?.name.isNotEmpty == true ? file!.name : extractBasename(path),
+      name: file!.name.isNotEmpty ? file.name : extractBasename(path),
     );
   }
 
   /// 桌面端选择默认下载目录
-  Future<String?> pickDirectory() {
-    return FilePicker.platform.getDirectoryPath(
+  Future<String?> pickDirectory() async {
+    final uri = await FilePicker.pickDirectory(
       dialogTitle: '选择默认下载目录',
     );
+    if (uri == null) return null;
+    return uri.scheme == 'file' ? uri.toFilePath() : uri.toString();
   }
 
   MediaItem fromLocalPath(String path, {String? title}) {
