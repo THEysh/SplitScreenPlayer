@@ -1,3 +1,4 @@
+import 'app_update_info.dart';
 import 'grid_cell_spec.dart';
 import 'layout_state.dart';
 import 'media_item.dart';
@@ -67,6 +68,9 @@ class AppSettings {
     this.cobaltApiUrl,
     this.cobaltApiKey,
     this.preferOpenSourceResolvers = false,
+    this.updateMirrorBaseUrl = AppUpdateConfig.defaultMirrorBaseUrl,
+    this.updateProbeTimeoutMs = 3500,
+    this.updateProbeMode = UpdateProbeMode.head,
   });
 
   final SplitLayoutType defaultLayout;
@@ -88,6 +92,12 @@ class AppSettings {
   final String? cobaltApiKey;
   /// 是否优先使用开源外部引擎（yt-dlp / Cobalt）替代内置直连解析
   final bool preferOpenSourceResolvers;
+  /// 更新镜像前缀地址（支持前缀代理如 https://ghfast.top 或 {url} 模板）
+  final String updateMirrorBaseUrl;
+  /// GitHub 直连可用性探测超时（毫秒，默认 3500）
+  final int updateProbeTimeoutMs;
+  /// GitHub 直连探测方式（HEAD / GET）
+  final UpdateProbeMode updateProbeMode;
 
   AppSettings copyWith({
     SplitLayoutType? defaultLayout,
@@ -107,6 +117,9 @@ class AppSettings {
     String? cobaltApiKey,
     bool clearCobaltApiKey = false,
     bool? preferOpenSourceResolvers,
+    String? updateMirrorBaseUrl,
+    int? updateProbeTimeoutMs,
+    UpdateProbeMode? updateProbeMode,
   }) {
     return AppSettings(
       defaultLayout: defaultLayout ?? this.defaultLayout,
@@ -128,6 +141,9 @@ class AppSettings {
           clearCobaltApiKey ? null : (cobaltApiKey ?? this.cobaltApiKey),
       preferOpenSourceResolvers:
           preferOpenSourceResolvers ?? this.preferOpenSourceResolvers,
+      updateMirrorBaseUrl: updateMirrorBaseUrl ?? this.updateMirrorBaseUrl,
+      updateProbeTimeoutMs: updateProbeTimeoutMs ?? this.updateProbeTimeoutMs,
+      updateProbeMode: updateProbeMode ?? this.updateProbeMode,
     );
   }
 
@@ -149,6 +165,9 @@ class AppSettings {
         if (cobaltApiKey != null && cobaltApiKey!.isNotEmpty)
           'cobaltApiKey': cobaltApiKey,
         'preferOpenSourceResolvers': preferOpenSourceResolvers,
+        'updateMirrorBaseUrl': updateMirrorBaseUrl,
+        'updateProbeTimeoutMs': updateProbeTimeoutMs,
+        'updateProbeMode': updateProbeMode.name,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -174,6 +193,9 @@ class AppSettings {
     final rawYtDlpPath = (json['ytDlpPath'] as String?)?.trim();
     final rawCobaltUrl = (json['cobaltApiUrl'] as String?)?.trim();
     final rawCobaltKey = (json['cobaltApiKey'] as String?)?.trim();
+    final rawMirror = (json['updateMirrorBaseUrl'] as String?)?.trim();
+    final rawProbeTimeout =
+        (json['updateProbeTimeoutMs'] as num?)?.toInt() ?? 3500;
 
     return AppSettings(
       defaultLayout: SplitLayoutType.fromName(json['defaultLayout'] as String?),
@@ -195,6 +217,12 @@ class AppSettings {
           (rawCobaltKey != null && rawCobaltKey.isNotEmpty) ? rawCobaltKey : null,
       preferOpenSourceResolvers:
           (json['preferOpenSourceResolvers'] as bool?) ?? false,
+      updateMirrorBaseUrl: (rawMirror != null && rawMirror.isNotEmpty)
+          ? rawMirror
+          : AppUpdateConfig.defaultMirrorBaseUrl,
+      updateProbeTimeoutMs: rawProbeTimeout.clamp(1000, 15000),
+      updateProbeMode:
+          UpdateProbeMode.fromName(json['updateProbeMode'] as String?),
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/models/app_settings.dart';
+import '../core/models/app_update_info.dart';
 import '../core/models/layout_state.dart';
 import '../core/models/media_item.dart';
 import '../core/services/media_picker_service.dart';
@@ -179,6 +180,22 @@ class SettingsNotifier extends Notifier<AppSettings> {
 
   Future<void> setPreferOpenSourceResolvers(bool prefer) async {
     state = state.copyWith(preferOpenSourceResolvers: prefer);
+    await _storage.saveSettings(state);
+  }
+
+  Future<void> setUpdateConfig({
+    String? mirrorBaseUrl,
+    int? probeTimeoutMs,
+    UpdateProbeMode? probeMode,
+  }) async {
+    final trimmedMirror = mirrorBaseUrl?.trim();
+    state = state.copyWith(
+      updateMirrorBaseUrl: (trimmedMirror != null && trimmedMirror.isNotEmpty)
+          ? trimmedMirror
+          : AppUpdateConfig.defaultMirrorBaseUrl,
+      updateProbeTimeoutMs: probeTimeoutMs?.clamp(1000, 15000),
+      updateProbeMode: probeMode,
+    );
     await _storage.saveSettings(state);
   }
 }

@@ -1,0 +1,111 @@
+name: Release Cross-Platform Builds
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  create-release:
+    name: Create GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create or update Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          body: |
+            ## SplitScreenPlayer ${{ github.ref_name }}
+
+            ### 主要更新
+            - **设置页版本与自动更新（Win / iOS / Android）**：读取各端原生版本号，默认检查 GitHub Releases，内置延迟探测与「GitHub 直连 ↔ 镜像源」双向自动回退（镜像地址/探测超时/探测方式均可配置）。
+            - **IPTV / M3U 频道管理与多路一键填窗**：兼容标准 `#EXTM3U` 与 TXT 直播源，支持分组筛选、搜索、多选一键填满当前分屏/网格，直播流自动展示 `LIVE` 徽章与刷新重连。
+            - **开源多平台视频解析体系**：B站 / X 升级自动降级责任链，新增 B站直播、开源 `youtube_explode_dart`（YouTube）、桌面 `yt-dlp` 兜底与全端 `Cobalt` 远程解析网关。
+            - **跨平台体验增强**：移动端并发硬解路数上限保护（防爆内存）、触控横滑快进 HUD、屏幕方向锁定；桌面端下载记录与截图一键定位所在目录。
+
+            ### 平台安装说明
+            - **Windows**：下载 `*-windows-x64.zip` 解压后运行 `split_screen_player.exe`。
+            - **Android**：下载 `*-android-release.apk` 直接安装（或应用内触发系统安装器更新）。
+            - **iOS**：下载 `*-ios-unsigned.ipa` 通过 Sideloadly / AltStore / SideStore 签名安装。
+
+  build-windows:
+    name: Build Windows Release ZIP
+    needs: create-release
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build windows --release
+      - name: Package Windows ZIP
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "SplitScreenPlayer-$tag-windows-x64.zip" -Force
+      - name: Upload Windows ZIP to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: SplitScreenPlayer-*-windows-x64.zip
+
+  build-android:
+    name: Build Android Release APK
+    needs: create-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - name: Rename Android APK
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk "SplitScreenPlayer-${{ github.ref_name }}-android-release.apk"
+      - name: Upload Android APK to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: SplitScreenPlayer-*-android-release.apk
+
+  build-ios:
+    name: Build iOS Unsigned IPA
+    needs: create-release
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Build unsigned IPA
+        run: |
+          flutter build ios --release --no-codesign
+          rm -rf build/ios/ipa_unsigned
+          mkdir -p build/ios/ipa_unsigned/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ios/ipa_unsigned/Payload/
+          cd build/ios/ipa_unsigned
+          zip -qry "../../../SplitScreenPlayer-${{ github.ref_name }}-ios-unsigned.ipa" Payload
+      - name: Upload iOS IPA to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: SplitScreenPlayer-*-ios-unsigned.ipa
