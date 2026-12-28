@@ -2,17 +2,20 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../../models/video_quality.dart';
 import '../platform_actions_service.dart';
 import '../system_proxy_service.dart';
 import 'video_source_resolver.dart';
+import 'yt_dlp_quality_parser.dart';
 
-/// 桌面端开源 yt-dlp 外挂解析器（Win / macOS / Linux）：覆盖斗鱼/虎牙/Twitch/抖音/小红书/YouTube 等上千站点
+/// 桌面端开源 yt-dlp 外挂解析器（Win / macOS / Linux）：支持 DASH 音画分离真高清与全档位切换
 class YtDlpResolver implements VideoSourceResolver {
   const YtDlpResolver({
     this.executablePath,
     this.proxy,
     this.followSystemProxy = true,
     this.cookies,
+    this.videoQuality = VideoQualityPreference.max,
   });
 
   final String? executablePath;
@@ -25,6 +28,9 @@ class YtDlpResolver implements VideoSourceResolver {
 
   /// 可选 Cookies 来源：cookies.txt 路径 → `--cookies`；浏览器名 → `--cookies-from-browser`
   final String? cookies;
+
+  /// 全局清晰度上限偏好
+  final VideoQualityPreference videoQuality;
 
   static const Duration resolveTimeout = Duration(seconds: 45);
 
@@ -143,7 +149,12 @@ class YtDlpResolver implements VideoSourceResolver {
       throw const FormatException('yt-dlp 返回格式异常');
     }
 
-    return parseInfoJson(decoded, fallbackTitle: url, sourceUrl: url);
+    return parseInfoJson(
+      decoded,
+      fallbackTitle: url,
+      sourceUrl: url,
+      videoQuality: videoQuality,
+    );
   }
 
   /// 组装 yt-dlp 命令行参数（纯函数，便于单元测试）
@@ -237,6 +248,7 @@ class YtDlpResolver implements VideoSourceResolver {
     Map<String, dynamic> json, {
     required String fallbackTitle,
     String? sourceUrl,
+    VideoQualityPreference videoQuality = VideoQualityPreference.max,
   }) {
     final type = (json['_type'] as String?)?.toLowerCase();
     if (type == 'playlist' || type == 'multi_video') {
@@ -249,7 +261,13 @@ class YtDlpResolver implements VideoSourceResolver {
     final isLive = (json['is_live'] as bool?) ??
         (extractor.contains(':live') || extractor.endsWith('live'));
 
-    String? streamUrl = (json['url'] as String?)?.trim();
+    // 优先提取全清晰度档位（含 YouTube 等站点的 DASH 1080p/2K/4K 音画分离流）
+    final extracted = isLive
+        ? (qualities: const <MediaQualityOption>[], selected: null)
+        : YtDlpQualityParser.extract(json, videoQuality: videoQuality);
+
+    String? streamUrl = extracted.selected?.videoUrl ?? (json['url'] as String?)?.trim();
+    final String? audioUrl = extracted.selected?.audioUrl;
     Map<String, String> headers = _extractHeaders(json['http_headers']);
     Object? rawCookies = json['cookies'];
 
@@ -296,6 +314,9 @@ class YtDlpResolver implements VideoSourceResolver {
       title: (title != null && title.isNotEmpty) ? title : fallbackTitle,
       httpHeaders: headers,
       isLive: isLive,
+      audioUrl: audioUrl,
+      qualities: extracted.qualities,
+      activeQualityLabel: extracted.selected?.label,
     );
   }
 

@@ -96,18 +96,17 @@ class PlayerPoolService {
           platform.setProperty('hwdec', 'auto-safe');
           platform.setProperty('hwdec-codecs', 'all');
           platform.setProperty('framedrop', 'vo');
-          // 桌面端放宽预读缓存（默认仅 10s），给 HLS / 渐进 MP4 更高的抗抖动余量
-          platform.setProperty('cache-secs', '30');
+          // 桌面端放宽预读与缓存（追平浏览器流畅度，减少代理网络抖动转圈）
+          platform.setProperty('cache-secs', '45');
+          platform.setProperty('demuxer-readahead-secs', '30');
         }
         platform.setProperty('video-sync', 'audio');
-        // 兼容 Jellyfin / HTTP 1.0 Connection: close 直链，避免大文件 MKV 断流与文件缓存警告
         platform.setProperty('cache', 'yes');
         platform.setProperty('network-timeout', '15');
-        // reconnect* 是 libavformat 协议层选项，须放在 stream-lavf-o；
-        // 之前写在 demuxer-lavf-o 里不会作用于 HTTP 连接。
+        // 恢复 HTTP Keep-Alive 长连接复用（移除 multiple_requests=0），大幅减少代理下 TLS 重复握手延迟
         platform.setProperty(
           'stream-lavf-o',
-          'reconnect=1,reconnect_streamed=1,reconnect_delay_max=3,multiple_requests=0',
+          'reconnect=1,reconnect_streamed=1,reconnect_delay_max=3',
         );
         if (_httpProxy != null) _applyHttpProxy(player);
       }
@@ -138,12 +137,34 @@ class PlayerPoolService {
     }
   }
 
-  /// 释放所有已创建的播放器实例
+  /// 释放所有播放器资源
   Future<void> disposeAll() async {
     final instances = _instances.values.toList(growable: false);
     _instances.clear();
     for (final instance in instances) {
       await instance.dispose();
     }
+  }
+
+  /// 读取 libmpv 实时拉流速率（字节/秒，由底层 demuxer 统计，零额外网络开销）
+  static Future<double> readCacheSpeed(Player player) async {
+    final platform = player.platform;
+    if (platform is! NativePlayer) return 0;
+    try {
+      final raw = await platform.getProperty('cache-speed');
+      return double.tryParse(raw) ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// 为音画分离流（DASH）设置或清空外挂音轨（需在 player.open 之前调用，自动共用 httpHeaders）
+  static Future<void> setExternalAudio(Player player, String? audioUrl) async {
+    final platform = player.platform;
+    if (platform is! NativePlayer) return;
+    try {
+      final trimmed = audioUrl?.trim() ?? '';
+      await platform.setProperty('audio-files', trimmed);
+    } catch (_) {}
   }
 }

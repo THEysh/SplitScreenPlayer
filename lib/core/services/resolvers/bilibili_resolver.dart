@@ -1,5 +1,6 @@
 import '../cookie_store.dart';
 import '../../models/video_quality.dart';
+import 'bilibili_dash_parser.dart';
 import 'video_source_resolver.dart';
 
 /// B站网页链接与 b23.tv 短链解析器
@@ -212,6 +213,36 @@ class BilibiliResolver implements VideoSourceResolver {
     throw FormatException('B站播放地址解析失败：${lastError ?? '未知错误'}');
   }
 
+  /// 从 B站 `fnval=16` DASH 响应解析全部清晰度档位（委托至 [BilibiliDashParser]）
+  static ({
+    List<MediaQualityOption> qualities,
+    MediaQualityOption? selected,
+  }) parseDashQualities(
+    Map<String, dynamic> data, {
+    VideoQualityPreference videoQuality = VideoQualityPreference.max,
+  }) =>
+      BilibiliDashParser.parseDashQualities(data, videoQuality: videoQuality);
+
+  Future<({List<MediaQualityOption> qualities, MediaQualityOption? selected})>
+      _tryFetchDash({required String playQuery}) async {
+    try {
+      final dashUrl =
+          'https://api.bilibili.com/x/player/playurl?$playQuery&qn=120'
+          '&fnval=16&fnver=0&fourk=1&platform=pc';
+      final json = await ResolverHttpHelper.getJson(
+        dashUrl,
+        headers: _headersFor(dashUrl),
+      );
+      if (json['code'] == 0 && json['data'] is Map<String, dynamic>) {
+        return parseDashQualities(
+          json['data'] as Map<String, dynamic>,
+          videoQuality: videoQuality,
+        );
+      }
+    } catch (_) {}
+    return (qualities: const <MediaQualityOption>[], selected: null);
+  }
+
   @override
   Future<ResolvedMedia> resolve(String rawUrl) async {
     final targetUrl = await _resolveTargetUrl(rawUrl);
@@ -228,6 +259,19 @@ class BilibiliResolver implements VideoSourceResolver {
       pageParam: pageParam,
     );
     final hasLoginCookie = cookies?.hasCookiesFor('bilibili.com') ?? false;
+    final dash = await _tryFetchDash(playQuery: info.playQuery);
+    // 已登录或 DASH 已提供 ≥720p 时直接启用 DASH 多清晰度；游客态若 DASH 仅 480p 则优先回退 html5 720p 直链
+    if (dash.selected?.videoUrl != null &&
+        (hasLoginCookie || dash.selected!.height >= 720)) {
+      return ResolvedMedia(
+        url: dash.selected!.videoUrl!,
+        title: info.title,
+        httpHeaders: _headersFor(dash.selected!.videoUrl!),
+        audioUrl: dash.selected!.audioUrl,
+        qualities: dash.qualities,
+        activeQualityLabel: dash.selected!.label,
+      );
+    }
     final streamUrl = await _resolveStreamUrl(
       playQuery: info.playQuery,
       loggedIn: hasLoginCookie,

@@ -9,6 +9,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../core/models/app_settings.dart';
 import '../core/models/layout_state.dart';
 import '../core/models/media_item.dart';
+import '../core/models/media_quality_option.dart';
 import '../core/models/slot_state.dart';
 import '../core/services/platform_actions_service.dart';
 import '../core/services/player_pool_service.dart';
@@ -563,6 +564,9 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
     var playUrl = item.uri;
     var headers = item.httpHeaders;
     final resolver = ref.read(webVideoResolverProvider);
+    String? audioUrl;
+    var qualities = const <MediaQualityOption>[];
+    String? activeQualityLabel;
 
     if (resolver.canResolve(item.uri)) {
       try {
@@ -572,6 +576,9 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
 
         playUrl = resolved.url;
         headers = resolved.httpHeaders;
+        audioUrl = resolved.audioUrl;
+        qualities = resolved.qualities;
+        activeQualityLabel = resolved.activeQualityLabel;
 
         // 用解析出的真实标题与直播状态更新展示（保留原始网页链接以便收藏/重启时重新获取未过期直链）
         if ((resolved.title.isNotEmpty || resolved.isLive) &&
@@ -604,8 +611,19 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
 
     if (_openGeneration[slotId] != generation) return;
 
+    _updateSlot(
+      slotId,
+      (slot) => slot.copyWith(
+        qualityOptions: List<MediaQualityOption>.unmodifiable(qualities),
+        activeQualityLabel: activeQualityLabel,
+        clearActiveQuality: activeQualityLabel == null,
+        activeHttpHeaders: headers,
+      ),
+    );
+
     await _applyEffectiveVolume(slotId);
     await instance.player.setRate(state[slotId].playbackRate);
+    await PlayerPoolService.setExternalAudio(instance.player, audioUrl);
     await instance.player.open(
       Media(
         playUrl,
@@ -616,6 +634,68 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
     if (_openGeneration[slotId] != generation) return;
     await _applyEffectiveVolume(slotId);
     _scheduleSessionSave();
+  }
+
+  /// 在播放器右下角无缝切换清晰度（第一类源直接秒切，第二类源按需重签；点播自动保留进度续播）
+  Future<void> switchQuality(int slotId, MediaQualityOption option) async {
+    final slot = state[slotId];
+    final current = slot.currentMedia;
+    final instance = _pool.getSlotOrNull(slotId);
+    if (current == null || instance == null) return;
+
+    final generation = (_openGeneration[slotId] ?? 0) + 1;
+    _openGeneration[slotId] = generation;
+    final resumePos = current.isLive ? Duration.zero : instance.player.state.position;
+    final wasPlaying = slot.isPlaying;
+
+    _updateSlot(
+      slotId,
+      (s) => s.copyWith(
+        isBuffering: true,
+        activeQualityLabel: option.label,
+        clearError: true,
+      ),
+    );
+
+    var targetUrl = option.videoUrl;
+    var targetAudio = option.audioUrl;
+    var headers = slot.activeHttpHeaders;
+
+    if (!option.hasDirectStream && option.qualityKey != null) {
+      try {
+        final resolved = await ref.read(webVideoResolverProvider).resolve(
+              current.uri,
+              preferredQualityKey: option.qualityKey,
+            );
+        if (_openGeneration[slotId] != generation) return;
+        targetUrl = resolved.url;
+        targetAudio = resolved.audioUrl;
+        headers = resolved.httpHeaders;
+      } catch (e) {
+        if (_openGeneration[slotId] != generation) return;
+        _updateSlot(
+          slotId,
+          (s) => s.copyWith(isBuffering: false, errorMessage: '切换清晰度失败：$e'),
+        );
+        return;
+      }
+    }
+
+    if (targetUrl == null || targetUrl.isEmpty) return;
+    if (_openGeneration[slotId] != generation) return;
+
+    await PlayerPoolService.setExternalAudio(instance.player, targetAudio);
+    await instance.player.open(
+      Media(
+        targetUrl,
+        httpHeaders: headers.isEmpty ? null : headers,
+        start: resumePos > const Duration(seconds: 1) ? resumePos : null,
+      ),
+      play: wasPlaying,
+    );
+    if (_openGeneration[slotId] != generation) return;
+    await instance.player.setRate(state[slotId].playbackRate);
+    await _applyEffectiveVolume(slotId);
   }
 
   void _bindPlayerStreamsIfNeeded(int slotId, PlayerSlotInstance instance) {

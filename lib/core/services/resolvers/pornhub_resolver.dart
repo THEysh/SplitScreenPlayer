@@ -104,13 +104,25 @@ class PornhubResolver implements VideoSourceResolver {
         referer: loaded.url,
         sessionCookies: loaded.cookies,
       );
-      if (direct != null) {
-        return ResolvedMedia(url: direct, title: title, httpHeaders: headers);
+      if (direct.selected?.videoUrl != null) {
+        return ResolvedMedia(
+          url: direct.selected!.videoUrl!,
+          title: title,
+          httpHeaders: headers,
+          qualities: direct.qualities,
+          activeQualityLabel: direct.selected!.label,
+        );
       }
 
-      final hls = pickBestHlsUrl(defs, videoQuality);
-      if (hls != null) {
-        return ResolvedMedia(url: hls, title: title, httpHeaders: headers);
+      final hls = PornhubParser.extractHlsQualities(defs, videoQuality);
+      if (hls.selected?.videoUrl != null) {
+        return ResolvedMedia(
+          url: hls.selected!.videoUrl!,
+          title: title,
+          httpHeaders: headers,
+          qualities: hls.qualities,
+          activeQualityLabel: hls.selected!.label,
+        );
       }
       throw const FormatException('Pornhub 未找到可播放的视频流（页面结构可能已更新）');
     } finally {
@@ -149,14 +161,17 @@ class PornhubResolver implements VideoSourceResolver {
     );
   }
 
-  Future<String?> _tryResolveDirectMp4(
+  Future<({List<MediaQualityOption> qualities, MediaQualityOption? selected})>
+      _tryResolveDirectMp4(
     HttpClient client, {
     required List<Map<String, dynamic>> defs,
     required String referer,
     required Map<String, String> sessionCookies,
   }) async {
     final remoteUrl = parseRemoteMediaUrl(defs);
-    if (remoteUrl == null) return null;
+    if (remoteUrl == null) {
+      return (qualities: const <MediaQualityOption>[], selected: null);
+    }
     final cookieHeader = mergeCookieHeader(
       cookies?.headerForUrl(remoteUrl),
       sessionCookies,
@@ -168,10 +183,10 @@ class PornhubResolver implements VideoSourceResolver {
         cookieHeader: cookieHeader,
         referer: referer,
       );
-      return pickBestMp4Url(mediaItems, videoQuality);
+      return PornhubParser.extractMp4Qualities(mediaItems, videoQuality);
     } catch (_) {
       // 直链接口失败时交由调用方回退 HLS
-      return null;
+      return (qualities: const <MediaQualityOption>[], selected: null);
     }
   }
 

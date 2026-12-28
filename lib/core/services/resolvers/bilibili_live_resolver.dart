@@ -2,7 +2,7 @@ import '../cookie_store.dart';
 import 'video_source_resolver.dart';
 
 /// B站直播间公开流解析器（支持 `live.bilibili.com/<roomId>` 短号与真实房间号）
-class BilibiliLiveResolver implements VideoSourceResolver {
+class BilibiliLiveResolver implements QualitySwitchableResolver {
   const BilibiliLiveResolver({this.cookies});
 
   final CookieStore? cookies;
@@ -40,7 +40,16 @@ class BilibiliLiveResolver implements VideoSourceResolver {
   }
 
   @override
-  Future<ResolvedMedia> resolve(String rawUrl) async {
+  Future<ResolvedMedia> resolve(String rawUrl) => _resolveInternal(rawUrl);
+
+  @override
+  Future<ResolvedMedia> resolveWithQuality(String rawUrl, String qualityKey) =>
+      _resolveInternal(rawUrl, qnOverride: int.tryParse(qualityKey.trim()));
+
+  Future<ResolvedMedia> _resolveInternal(
+    String rawUrl, {
+    int? qnOverride,
+  }) async {
     final shortId = extractRoomId(rawUrl);
     if (shortId == null) {
       throw const FormatException('未能识别 B站直播房间号');
@@ -67,20 +76,21 @@ class BilibiliLiveResolver implements VideoSourceResolver {
       throw FormatException('直播间「$roomTitle」当前未开播');
     }
 
+    final targetQn = qnOverride ?? 10000;
     // 2. 拉取公开 HLS/FLV 播放地址（优先 HLS 兼容 iOS/Android/桌面）
     final playUrl =
         'https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo'
-        '?room_id=$realRoomId&protocol=0,1&format=0,1,2&codec=0,1&qn=10000&platform=h5&ptype=8';
+        '?room_id=$realRoomId&protocol=0,1&format=0,1,2&codec=0,1&qn=$targetQn&platform=h5&ptype=8';
     final playJson = await ResolverHttpHelper.getJson(
       playUrl,
       headers: _headersFor(playUrl),
     );
 
-    final streamUrl = _extractBestLiveUrl(playJson);
-    if (streamUrl == null || streamUrl.isEmpty) {
+    final extracted = _extractBestLiveInfo(playJson);
+    if (extracted == null || extracted.url.isEmpty) {
       // 回退 v1 playUrl 接口
       final v1UrlReq = 'https://api.live.bilibili.com/room/v1/Room/playUrl'
-          '?cid=$realRoomId&qn=10000&platform=h5';
+          '?cid=$realRoomId&qn=$targetQn&platform=h5';
       final v1Json = await ResolverHttpHelper.getJson(
         v1UrlReq,
         headers: _headersFor(v1UrlReq),
@@ -98,14 +108,17 @@ class BilibiliLiveResolver implements VideoSourceResolver {
     }
 
     return ResolvedMedia(
-      url: streamUrl,
+      url: extracted.url,
       title: '[直播] $roomTitle',
       httpHeaders: _headers,
       isLive: true,
+      qualities: extracted.qualities,
+      activeQualityLabel: extracted.activeLabel,
     );
   }
 
-  String? _extractBestLiveUrl(Map<String, dynamic> json) {
+  ({String url, List<MediaQualityOption> qualities, String? activeLabel})?
+      _extractBestLiveInfo(Map<String, dynamic> json) {
     final data = json['data'];
     if (data is! Map<String, dynamic>) return null;
     final playurlInfo = data['playurl_info'];
@@ -115,18 +128,26 @@ class BilibiliLiveResolver implements VideoSourceResolver {
     final streams = playurl['stream'];
     if (streams is! List) return null;
 
-    String? fallbackUrl;
-    for (final stream in streams) {
-      if (stream is! Map<String, dynamic>) continue;
+    final qnDesc = <int, String>{};
+    final descList = playurl['g_qn_desc'];
+    if (descList is List) {
+      for (final d in descList.whereType<Map<String, dynamic>>()) {
+        final qn = (d['qn'] as num?)?.toInt();
+        final desc = (d['desc'] as String?)?.trim();
+        if (qn != null && desc != null && desc.isNotEmpty) qnDesc[qn] = desc;
+      }
+    }
+
+    String? bestUrl;
+    Map<String, dynamic>? bestCodec;
+    for (final stream in streams.whereType<Map<String, dynamic>>()) {
       final protocolName = stream['protocol_name'] as String?;
       final formats = stream['format'];
       if (formats is! List) continue;
-      for (final format in formats) {
-        if (format is! Map<String, dynamic>) continue;
+      for (final format in formats.whereType<Map<String, dynamic>>()) {
         final codecs = format['codec'];
         if (codecs is! List) continue;
-        for (final codec in codecs) {
-          if (codec is! Map<String, dynamic>) continue;
+        for (final codec in codecs.whereType<Map<String, dynamic>>()) {
           final baseUrl = codec['base_url'] as String?;
           final urlInfoList = codec['url_info'];
           if (baseUrl == null || urlInfoList is! List || urlInfoList.isEmpty) {
@@ -138,12 +159,43 @@ class BilibiliLiveResolver implements VideoSourceResolver {
           final extra = (firstInfo['extra'] as String?) ?? '';
           if (host.isEmpty) continue;
           final fullUrl = '$host$baseUrl$extra';
-          if (protocolName == 'http_hls') return fullUrl;
-          fallbackUrl ??= fullUrl;
+          if (protocolName == 'http_hls') {
+            bestUrl = fullUrl;
+            bestCodec = codec;
+            break;
+          }
+          bestUrl ??= fullUrl;
+          bestCodec ??= codec;
         }
+        if (bestUrl != null && protocolName == 'http_hls') break;
       }
+      if (bestUrl != null && protocolName == 'http_hls') break;
     }
-    return fallbackUrl;
+    if (bestUrl == null) return null;
+
+    final currentQn = (bestCodec?['current_qn'] as num?)?.toInt();
+    final acceptQn = (bestCodec?['accept_qn'] as List?)
+            ?.whereType<num>()
+            .map((e) => e.toInt())
+            .toList() ??
+        const <int>[];
+    acceptQn.sort((a, b) => b.compareTo(a));
+    final qualities = [
+      for (final qn in acceptQn)
+        MediaQualityOption(
+          label: qnDesc[qn] ?? '画质 $qn',
+          height: qn >= 10000 ? 1080 : (qn >= 400 ? 720 : 480),
+          videoUrl: qn == currentQn ? bestUrl : null,
+          qualityKey: '$qn',
+        ),
+    ];
+    final activeLabel =
+        currentQn != null ? (qnDesc[currentQn] ?? '画质 $currentQn') : null;
+    return (
+      url: bestUrl,
+      qualities: List.unmodifiable(qualities),
+      activeLabel: activeLabel,
+    );
   }
 
   String? _extractV1Url(Map<String, dynamic> json) {

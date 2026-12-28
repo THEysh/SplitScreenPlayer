@@ -76,7 +76,41 @@ class YouTubeResolver implements VideoSourceResolver {
             .timeout(const Duration(seconds: 18));
       }
 
-      // 优先选择音画合一的 muxed 流（兼容 libmpv 播放与直接下载）
+      // 优先提取 DASH 音画分离全档位（1080p/720p/480p/360p），其次回退 muxed / hls
+      if (manifest.videoOnly.isNotEmpty && manifest.audioOnly.isNotEmpty) {
+        final bestAudio = manifest.audioOnly.withHighestBitrate().url.toString();
+        final byHeight = <int, MediaQualityOption>{};
+        for (final v in manifest.videoOnly) {
+          final h = v.videoResolution.height;
+          if (h <= 0) continue;
+          final opt = MediaQualityOption(
+            label: formatQualityLabel(h),
+            height: h,
+            videoUrl: v.url.toString(),
+            audioUrl: bestAudio,
+            bitrate: v.bitrate.bitsPerSecond,
+          );
+          final prev = byHeight[h];
+          if (prev == null || opt.bitrate > prev.bitrate) byHeight[h] = opt;
+        }
+        if (byHeight.isNotEmpty) {
+          final heights = byHeight.keys.toList()..sort((a, b) => b.compareTo(a));
+          final qualities = [for (final h in heights) byHeight[h]!];
+          final chosen = qualities.firstWhere(
+            (q) => q.height <= 1080,
+            orElse: () => qualities.first,
+          );
+          return ResolvedMedia(
+            url: chosen.videoUrl!,
+            audioUrl: chosen.audioUrl,
+            title: video.title,
+            httpHeaders: const {'User-Agent': ResolverHttpHelper.defaultUserAgent},
+            qualities: List.unmodifiable(qualities),
+            activeQualityLabel: chosen.label,
+          );
+        }
+      }
+
       if (manifest.muxed.isNotEmpty) {
         final bestMuxed = manifest.muxed.withHighestBitrate();
         return ResolvedMedia(

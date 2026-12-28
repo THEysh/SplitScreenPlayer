@@ -74,6 +74,7 @@ class WebVideoResolver {
           proxy: proxy,
           followSystemProxy: followSystemProxy,
           cookies: effectiveYtDlpCookies,
+          videoQuality: videoQuality,
         ),
       if (cobaltApiUrl != null && cobaltApiUrl.trim().isNotEmpty)
         CobaltApiResolver(
@@ -175,7 +176,11 @@ class WebVideoResolver {
   }
 
   /// 按智能分流责任链依次尝试解析；前序失败时自动降级至下一个匹配的引擎
-  Future<ResolvedMedia> resolve(String rawUrl) async {
+  /// [preferredQualityKey] 非空时，对支持按需切清晰度的解析器透传目标档位（如斗鱼 rate / B站直播 qn / Cobalt 画质）
+  Future<ResolvedMedia> resolve(
+    String rawUrl, {
+    String? preferredQualityKey,
+  }) async {
     final url = rawUrl.trim();
     final matched = [
       for (final resolver in _resolversForUrl(url))
@@ -188,6 +193,11 @@ class WebVideoResolver {
     final errors = <String>[];
     for (final resolver in matched) {
       try {
+        if (preferredQualityKey != null &&
+            preferredQualityKey.isNotEmpty &&
+            resolver is QualitySwitchableResolver) {
+          return await resolver.resolveWithQuality(url, preferredQualityKey);
+        }
         return await resolver.resolve(url);
       } catch (e) {
         errors.add('[${resolver.name}] $e');

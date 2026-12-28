@@ -3,7 +3,7 @@ import 'video_source_resolver.dart';
 
 /// 开源 Cobalt 远程解析网关插件（兼容 imputnet/cobalt v10/v11 JSON API）
 /// 支持 Win / macOS / iOS / Android 全端，解决移动端沙盒限制并实现解析规则热更新
-class CobaltApiResolver implements VideoSourceResolver {
+class CobaltApiResolver implements QualitySwitchableResolver {
   const CobaltApiResolver({
     required this.apiUrl,
     this.apiKey,
@@ -40,8 +40,36 @@ class CobaltApiResolver implements VideoSourceResolver {
   @override
   String? summarize(String url) => null;
 
+  /// Cobalt 标准可选清晰度档位（切换时按需向网关请求对应 `videoQuality`）
+  static const List<MediaQualityOption> standardQualities = [
+    MediaQualityOption(label: '4K', height: 2160, qualityKey: '2160'),
+    MediaQualityOption(label: '1080p', height: 1080, qualityKey: '1080'),
+    MediaQualityOption(label: '720p', height: 720, qualityKey: '720'),
+    MediaQualityOption(label: '480p', height: 480, qualityKey: '480'),
+    MediaQualityOption(label: '360p', height: 360, qualityKey: '360'),
+  ];
+
+  static String _labelForCobaltValue(String q) => switch (q) {
+        'max' || '2160' => '4K',
+        '1080' => '1080p',
+        '720' => '720p',
+        '480' => '480p',
+        '360' => '360p',
+        _ => '${q}p',
+      };
+
   @override
-  Future<ResolvedMedia> resolve(String rawUrl) async {
+  Future<ResolvedMedia> resolve(String rawUrl) =>
+      _resolveWithQualityValue(rawUrl, videoQuality.cobaltValue);
+
+  @override
+  Future<ResolvedMedia> resolveWithQuality(String rawUrl, String qualityKey) =>
+      _resolveWithQualityValue(rawUrl, qualityKey.trim());
+
+  Future<ResolvedMedia> _resolveWithQualityValue(
+    String rawUrl,
+    String qualityValue,
+  ) async {
     if (!isConfigured) {
       throw const FormatException('未配置 Cobalt 远程解析服务地址');
     }
@@ -53,17 +81,29 @@ class CobaltApiResolver implements VideoSourceResolver {
     final json = await ResolverHttpHelper.postJson(
       '$_normalizedEndpoint/',
       headers: headers,
-      body: buildRequestBody(rawUrl),
+      body: buildRequestBody(rawUrl, qualityOverride: qualityValue),
       timeout: const Duration(seconds: 30),
     );
 
-    return parseResponse(json, fallbackTitle: rawUrl.trim());
+    final base = parseResponse(json, fallbackTitle: rawUrl.trim());
+    return ResolvedMedia(
+      url: base.url,
+      title: base.title,
+      httpHeaders: base.httpHeaders,
+      isLive: base.isLive,
+      qualities: standardQualities,
+      activeQualityLabel: _labelForCobaltValue(qualityValue),
+    );
   }
 
   /// 构造 Cobalt POST 请求体（纯函数便于单测）
-  Map<String, dynamic> buildRequestBody(String rawUrl) => {
+  Map<String, dynamic> buildRequestBody(
+    String rawUrl, {
+    String? qualityOverride,
+  }) =>
+      {
         'url': rawUrl.trim(),
-        'videoQuality': videoQuality.cobaltValue,
+        'videoQuality': qualityOverride ?? videoQuality.cobaltValue,
         'filenameStyle': 'basic',
       };
 

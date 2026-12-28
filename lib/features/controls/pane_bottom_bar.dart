@@ -10,6 +10,8 @@ import '../../providers/layout_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/slot_providers.dart';
 import 'pane_progress_bar.dart';
+import 'pane_quality_button.dart';
+import 'pane_speed_badge.dart';
 
 /// 单窗口悬浮底栏：进度条、播放/切集、独立音量静音、倍速、画面比例、字幕、截图与单独全屏
 class PaneBottomBar extends ConsumerWidget {
@@ -135,6 +137,11 @@ class PaneBottomBar extends ConsumerWidget {
                       ),
                     ),
                   const Spacer(),
+                  if (!isCompact &&
+                      slot.currentMedia?.sourceType ==
+                          MediaSourceType.networkUrl)
+                    PaneSpeedBadge(player: player, isNetwork: true),
+                  PaneQualityButton(slot: slot, player: player),
                   _buildSpeedMenu(slotsNotifier),
                   if (!isCompact) ...[
                     _buildAspectFitButton(slotsNotifier),

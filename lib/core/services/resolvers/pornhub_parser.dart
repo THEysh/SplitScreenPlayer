@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../../models/media_quality_option.dart';
 import '../../models/video_quality.dart';
 
 /// Pornhub 页面 HTML / mediaDefinitions / Cookie 纯解析工具（无网络 I/O，便于单测）
@@ -99,6 +100,16 @@ abstract final class PornhubParser {
   static String? pickBestMp4Url(
     List<dynamic> items,
     VideoQualityPreference pref,
+  ) =>
+      extractMp4Qualities(items, pref).selected?.videoUrl;
+
+  /// 从 get_media 返回的 MP4 列表提取全部清晰度档位（降序去重）并选出默认项
+  static ({
+    List<MediaQualityOption> qualities,
+    MediaQualityOption? selected,
+  }) extractMp4Qualities(
+    List<dynamic> items,
+    VideoQualityPreference pref,
   ) {
     final candidates = <(int, String)>[];
     for (final item in items) {
@@ -109,11 +120,21 @@ abstract final class PornhubParser {
       if (url == null || url.isEmpty) continue;
       candidates.add((_heightOf(item), url));
     }
-    return pickBestUrl(candidates, pref);
+    return _buildQualityList(candidates, pref);
   }
 
   /// 从页面 mediaDefinitions 的 HLS 项里按上限选最高可用（get_media 失败时兜底）
   static String? pickBestHlsUrl(
+    List<Map<String, dynamic>> defs,
+    VideoQualityPreference pref,
+  ) =>
+      extractHlsQualities(defs, pref).selected?.videoUrl;
+
+  /// 从页面 mediaDefinitions 的 HLS 项提取全部清晰度档位并选出默认项
+  static ({
+    List<MediaQualityOption> qualities,
+    MediaQualityOption? selected,
+  }) extractHlsQualities(
     List<Map<String, dynamic>> defs,
     VideoQualityPreference pref,
   ) {
@@ -125,7 +146,36 @@ abstract final class PornhubParser {
       if (url == null || url.isEmpty) continue;
       candidates.add((_heightOf(item), url));
     }
-    return pickBestUrl(candidates, pref);
+    return _buildQualityList(candidates, pref);
+  }
+
+  static ({
+    List<MediaQualityOption> qualities,
+    MediaQualityOption? selected,
+  }) _buildQualityList(
+    List<(int, String)> candidates,
+    VideoQualityPreference pref,
+  ) {
+    if (candidates.isEmpty) return (qualities: const [], selected: null);
+    final byHeight = <int, MediaQualityOption>{};
+    for (final (h, url) in candidates) {
+      byHeight.putIfAbsent(
+        h,
+        () => MediaQualityOption(
+          label: h > 0 ? formatQualityLabel(h) : '默认',
+          height: h,
+          videoUrl: url,
+        ),
+      );
+    }
+    final heights = byHeight.keys.toList()..sort((a, b) => b.compareTo(a));
+    final qualities = [for (final h in heights) byHeight[h]!];
+    final bestUrl = pickBestUrl(candidates, pref);
+    final selected = qualities.firstWhere(
+      (q) => q.videoUrl == bestUrl,
+      orElse: () => qualities.first,
+    );
+    return (qualities: List.unmodifiable(qualities), selected: selected);
   }
 
   /// 取 og:title 或 `<title>` 作为视频标题

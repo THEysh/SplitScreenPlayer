@@ -157,6 +157,7 @@ class HuyaLiveResolver implements VideoSourceResolver {
       rawAntiCode: antiCode,
     );
     final finalUrl = '$baseUrl/$streamName.$suffix?$signedQuery';
+    final qualities = _extractBitRateQualities(stream, finalUrl);
 
     return ResolvedMedia(
       url: finalUrl,
@@ -166,7 +167,34 @@ class HuyaLiveResolver implements VideoSourceResolver {
         'Referer': 'https://www.huya.com/',
       },
       isLive: true,
+      qualities: qualities,
+      activeQualityLabel: qualities.firstOrNull?.label,
     );
+  }
+
+  /// 提取虎牙 `vMultiStreamInfo` 多码率档位（`&ratio=<iBitRate>` 可直切，无需重新签名）
+  static List<MediaQualityOption> _extractBitRateQualities(
+    Map<String, dynamic> stream,
+    String baseSignedUrl,
+  ) {
+    final list = stream['vMultiStreamInfo'];
+    if (list is! List || list.isEmpty) return const [];
+    final result = <MediaQualityOption>[];
+    final seen = <String>{};
+    for (final item in list.whereType<Map<String, dynamic>>()) {
+      final label = (item['sDisplayName'] as String?)?.trim() ?? '';
+      if (label.isEmpty || !seen.add(label)) continue;
+      final bitRate = (item['iBitRate'] as num?)?.toInt() ?? 0;
+      final url =
+          bitRate > 0 ? '$baseSignedUrl&ratio=$bitRate' : baseSignedUrl;
+      result.add(MediaQualityOption(
+        label: label,
+        height: bitRate == 0 ? 1080 : (bitRate >= 2000 ? 720 : 480),
+        videoUrl: url,
+        bitrate: bitRate * 1000,
+      ));
+    }
+    return List.unmodifiable(result);
   }
 
   /// 按虎牙客户端规则动态重签防盗链查询串（纯函数，便于单元测试）

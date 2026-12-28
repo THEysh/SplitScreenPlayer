@@ -47,8 +47,13 @@ class DouyinLiveResolver implements VideoSourceResolver {
     return id != null ? '抖音直播 · #$id' : null;
   }
 
-  /// 从 live.douyin.com SSR HTML 中提取最佳直播流与标题（纯函数，便于离线单测）
-  static ({String url, String title})? parseRoomHtml(
+  /// 从 live.douyin.com SSR HTML 中提取最佳直播流、标题与全部清晰度档位（纯函数，便于离线单测）
+  static ({
+    String url,
+    String title,
+    List<MediaQualityOption> qualities,
+    String? activeLabel,
+  })? parseRoomHtml(
     String html, {
     required String roomId,
     VideoQualityPreference videoQuality = VideoQualityPreference.max,
@@ -66,14 +71,57 @@ class DouyinLiveResolver implements VideoSourceResolver {
         .toList();
     if (matches.isEmpty) return null;
 
+    final qualities = _extractQualities(matches);
     final bestUrl = _pickBestStream(matches, videoQuality);
+    final activeLabel = qualities
+            .where((q) => q.videoUrl == bestUrl)
+            .map((q) => q.label)
+            .firstOrNull ??
+        qualities.firstOrNull?.label;
     final rawTitle = _titleRegex.firstMatch(html)?.group(1)?.trim() ?? '';
     final cleanTitle = rawTitle
         .replaceAll(RegExp(r'\s*-\s*抖音直播.*$'), '')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
     final title = cleanTitle.isNotEmpty ? '[直播] $cleanTitle' : '[直播] 抖音直播 #$roomId';
-    return (url: bestUrl, title: title);
+    return (
+      url: bestUrl,
+      title: title,
+      qualities: qualities,
+      activeLabel: activeLabel,
+    );
+  }
+
+  static const List<({String token, String label, int height})> _qualityTiers = [
+    (token: '_or4.', label: '原画', height: 1080),
+    (token: '_uhd.', label: '蓝光', height: 1080),
+    (token: '_hd.', label: '超清', height: 720),
+    (token: '_sd.', label: '高清', height: 540),
+    (token: '_md.', label: '标清', height: 480),
+    (token: '_ld.', label: '流畅', height: 360),
+  ];
+
+  static List<MediaQualityOption> _extractQualities(List<String> urls) {
+    final result = <MediaQualityOption>[];
+    for (final tier in _qualityTiers) {
+      String? flv;
+      String? hls;
+      for (final u in urls) {
+        final lower = u.toLowerCase();
+        if (!lower.contains(tier.token)) continue;
+        if (lower.contains('.flv')) flv ??= u;
+        if (lower.contains('.m3u8')) hls ??= u;
+      }
+      final picked = flv ?? hls;
+      if (picked != null) {
+        result.add(MediaQualityOption(
+          label: tier.label,
+          height: tier.height,
+          videoUrl: picked,
+        ));
+      }
+    }
+    return List.unmodifiable(result);
   }
 
   static String _pickBestStream(
@@ -137,6 +185,8 @@ class DouyinLiveResolver implements VideoSourceResolver {
           'Referer': 'https://live.douyin.com/',
         },
         isLive: true,
+        qualities: parsed.qualities,
+        activeQualityLabel: parsed.activeLabel,
       );
     } finally {
       client.close(force: true);

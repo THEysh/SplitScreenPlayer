@@ -11,7 +11,7 @@ import 'video_source_resolver.dart';
 ///
 /// 通过 `wgapi/livenc/liveweb/websec/getEncryption` + 纯 Dart MD5 签名
 /// 调用 `POST /lapi/live/getH5PlayV1/<rid>` 提取真实 FLV 直播流，无需 JS 引擎。
-class DouyuLiveResolver implements VideoSourceResolver {
+class DouyuLiveResolver implements QualitySwitchableResolver {
   const DouyuLiveResolver({
     this.cookies,
     this.videoQuality = VideoQualityPreference.max,
@@ -86,7 +86,16 @@ class DouyuLiveResolver implements VideoSourceResolver {
   }
 
   @override
-  Future<ResolvedMedia> resolve(String rawUrl) async {
+  Future<ResolvedMedia> resolve(String rawUrl) => _resolveInternal(rawUrl);
+
+  @override
+  Future<ResolvedMedia> resolveWithQuality(String rawUrl, String qualityKey) =>
+      _resolveInternal(rawUrl, rateOverride: int.tryParse(qualityKey.trim()));
+
+  Future<ResolvedMedia> _resolveInternal(
+    String rawUrl, {
+    int? rateOverride,
+  }) async {
     final roomId = extractRoomId(rawUrl);
     if (roomId == null) {
       throw const FormatException('未能识别斗鱼直播间房号');
@@ -131,11 +140,11 @@ class DouyuLiveResolver implements VideoSourceResolver {
       isSpecial: (encDataObj['is_special'] as num?)?.toInt() ?? 0,
     );
     final encData = encDataObj['enc_data'] as String;
-    final rate = rateForPreference(videoQuality);
+    final rate = rateOverride ?? rateForPreference(videoQuality);
 
-    // 3. 请求真实 FLV 直播流
+    // 3. 请求真实 FLV 直播流与全部清晰度档位
     final playUrl = 'https://www.douyu.com/lapi/live/getH5PlayV1/$realRid';
-    final streamUrl = await _postPlayRequest(
+    final result = await _postPlayRequest(
       playUrl: playUrl,
       referer: 'https://www.douyu.com/$realRid',
       formBody:
@@ -144,17 +153,51 @@ class DouyuLiveResolver implements VideoSourceResolver {
     );
 
     return ResolvedMedia(
-      url: streamUrl,
+      url: result.url,
       title: '[直播] $roomName',
       httpHeaders: {
         'User-Agent': ResolverHttpHelper.defaultUserAgent,
         'Referer': 'https://www.douyu.com/$realRid',
       },
       isLive: true,
+      qualities: result.qualities,
+      activeQualityLabel: result.activeLabel,
     );
   }
 
-  Future<String> _postPlayRequest({
+  /// 解析斗鱼 `multirates` 档位列表（纯函数，便于单测）
+  static ({List<MediaQualityOption> qualities, String? activeLabel})
+      parseMultirates(Map<String, dynamic> data, String activeUrl) {
+    final currentRate = (data['rate'] as num?)?.toInt();
+    final rawList = data['multirates'];
+    if (rawList is! List || rawList.isEmpty) {
+      return (qualities: const [], activeLabel: null);
+    }
+    final qualities = <MediaQualityOption>[];
+    String? activeLabel;
+    for (final item in rawList.whereType<Map<String, dynamic>>()) {
+      final name = (item['name'] as String?)?.trim() ?? '';
+      final r = (item['rate'] as num?)?.toInt();
+      if (name.isEmpty || r == null) continue;
+      final bit = (item['bit'] as num?)?.toInt() ?? 0;
+      final isCurrent = currentRate != null && r == currentRate;
+      if (isCurrent) activeLabel = name;
+      qualities.add(MediaQualityOption(
+        label: name,
+        height: r == 0 ? 1080 : (bit >= 2000 ? 720 : 480),
+        videoUrl: isCurrent ? activeUrl : null,
+        qualityKey: '$r',
+        bitrate: bit * 1000,
+      ));
+    }
+    return (
+      qualities: List.unmodifiable(qualities),
+      activeLabel: activeLabel ?? qualities.firstOrNull?.label,
+    );
+  }
+
+  Future<({String url, List<MediaQualityOption> qualities, String? activeLabel})>
+      _postPlayRequest({
     required String playUrl,
     required String referer,
     required String formBody,
@@ -181,7 +224,13 @@ class DouyuLiveResolver implements VideoSourceResolver {
       if (rtmpUrl.isEmpty || rtmpLive.isEmpty) {
         throw const FormatException('斗鱼直播流地址为空');
       }
-      return '$rtmpUrl/$rtmpLive';
+      final streamUrl = '$rtmpUrl/$rtmpLive';
+      final parsed = parseMultirates(data, streamUrl);
+      return (
+        url: streamUrl,
+        qualities: parsed.qualities,
+        activeLabel: parsed.activeLabel,
+      );
     } finally {
       client.close(force: true);
     }

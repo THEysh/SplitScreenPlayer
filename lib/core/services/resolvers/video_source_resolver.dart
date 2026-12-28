@@ -1,19 +1,36 @@
 import 'dart:convert';
 import 'dart:io';
 
-/// 解析后的真实可播放视频流信息
+import '../../models/media_quality_option.dart';
+
+export '../../models/media_quality_option.dart'
+    show MediaQualityOption, formatQualityLabel;
+
+/// 解析后的真实可播放视频流信息（支持 DASH 音画分离外挂音轨与多清晰度档位列表）
 class ResolvedMedia {
   const ResolvedMedia({
     required this.url,
     required this.title,
     this.httpHeaders = const {},
     this.isLive = false,
+    this.audioUrl,
+    this.qualities = const [],
+    this.activeQualityLabel,
   });
 
   final String url;
   final String title;
   final Map<String, String> httpHeaders;
   final bool isLive;
+
+  /// 可选独立音轨（YouTube / B站 DASH 音画分离时由 libmpv 原生挂载同步播放）
+  final String? audioUrl;
+
+  /// 当前视频可用的全部清晰度档位（供播放器右下角一键切换）
+  final List<MediaQualityOption> qualities;
+
+  /// 当前默认选中的清晰度标签（如 `1080p` / `原画`）
+  final String? activeQualityLabel;
 }
 
 /// 标准网页视频解析插件接口（新增平台如 YouTube / Cobalt / Jellyfin 只需实现此接口并注册）
@@ -28,6 +45,12 @@ abstract interface class VideoSourceResolver {
 
   /// 将网页链接解析为真实可播流地址与请求头
   Future<ResolvedMedia> resolve(String url);
+}
+
+/// 支持按清晰度标识（如斗鱼 rate / B站直播 qn / Cobalt videoQuality）按需重新解析的解析器接口
+abstract interface class QualitySwitchableResolver
+    implements VideoSourceResolver {
+  Future<ResolvedMedia> resolveWithQuality(String url, String qualityKey);
 }
 
 /// 解析器共用的轻量 HTTP 工具（避免各解析器重复编写 HttpClient / 超时逻辑）

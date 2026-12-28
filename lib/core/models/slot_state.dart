@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 
 import 'media_item.dart';
+import 'media_quality_option.dart';
 
 /// 播放列表循环模式
 enum PlaylistLoopMode {
@@ -71,6 +72,9 @@ class SlotState {
     this.activeSubtitleTrack,
     this.externalSubtitleName,
     this.errorMessage,
+    this.qualityOptions = const [],
+    this.activeQualityLabel,
+    this.activeHttpHeaders = const {},
   });
 
   final int slotId;
@@ -87,6 +91,9 @@ class SlotState {
   final SubtitleTrack? activeSubtitleTrack;
   final String? externalSubtitleName;
   final String? errorMessage;
+  final List<MediaQualityOption> qualityOptions;
+  final String? activeQualityLabel;
+  final Map<String, String> activeHttpHeaders;
 
   bool get hasMedia => currentIndex >= 0 && currentIndex < playlist.length;
 
@@ -118,6 +125,10 @@ class SlotState {
     bool clearExternalSubtitle = false,
     String? errorMessage,
     bool clearError = false,
+    List<MediaQualityOption>? qualityOptions,
+    String? activeQualityLabel,
+    bool clearActiveQuality = false,
+    Map<String, String>? activeHttpHeaders,
   }) {
     return SlotState(
       slotId: slotId,
@@ -138,6 +149,11 @@ class SlotState {
           ? null
           : (externalSubtitleName ?? this.externalSubtitleName),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+      qualityOptions: qualityOptions ?? this.qualityOptions,
+      activeQualityLabel: clearActiveQuality
+          ? null
+          : (activeQualityLabel ?? this.activeQualityLabel),
+      activeHttpHeaders: activeHttpHeaders ?? this.activeHttpHeaders,
     );
   }
 }
