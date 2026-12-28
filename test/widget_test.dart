@@ -4,10 +4,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:split_screen_player/app.dart';
 import 'package:split_screen_player/core/models/app_settings.dart';
+import 'package:split_screen_player/core/models/download_task.dart';
 import 'package:split_screen_player/core/models/grid_cell_spec.dart';
 import 'package:split_screen_player/core/models/layout_state.dart';
 import 'package:split_screen_player/core/models/media_item.dart';
 import 'package:split_screen_player/core/models/slot_state.dart';
+import 'package:split_screen_player/core/services/download_service.dart';
 import 'package:split_screen_player/core/services/storage_service.dart';
 import 'package:split_screen_player/core/services/web_video_resolver.dart';
 import 'package:split_screen_player/core/utils/time_formatter.dart';
@@ -57,6 +59,42 @@ void main() {
       expect(extractVideoUrlFromText('https://github.com/THEysh'), isNull);
       expect(extractVideoUrlFromText('just some random text'), isNull);
     });
+  });
+
+  group('DownloadTask & DownloadService helpers', () {
+    test('sanitizes filenames, infers extensions, and formats byte sizes', () {
+      expect(
+        DownloadService.sanitizeFileName('【官方】: Test / Video?*<>|'),
+        '【官方】_ Test _ Video_',
+      );
+      expect(
+        DownloadService.inferExtension('https://a.com/v/video.mkv?pt=1', null),
+        '.mkv',
+      );
+      expect(
+        DownloadService.inferExtension('https://a.com/stream', 'video/mp4'),
+        '.mp4',
+      );
+      expect(DownloadTask.formatBytes(1536), '1.5 KB');
+      expect(DownloadTask.formatBytes(10 * 1024 * 1024), '10.0 MB');
+    });
+  });
+
+  testWidgets('Downloads sheet opens cleanly from top toolbar', (tester) async {
+    tester.view.physicalSize = const Size(1280, 760);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const ProviderScope(child: SplitScreenPlayerApp()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('下载管理'));
+    await tester.pumpAndSettle();
+    expect(find.text('下载管理 (0)'), findsOneWidget);
+    expect(find.textContaining('保存目录：'), findsOneWidget);
   });
 
   group('WebVideoResolver plugin registry', () {

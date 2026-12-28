@@ -7,9 +7,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/layout_state.dart';
 import '../../core/utils/video_url_detector.dart';
+import '../../providers/download_provider.dart';
 import '../../providers/layout_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/slot_providers.dart';
+import '../downloads/downloads_sheet.dart';
 import '../settings/settings_page.dart';
 import 'clipboard_quick_add_banner.dart';
 import 'grid_designer_page.dart';
@@ -90,6 +92,25 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
     await ref.read(slotsProvider.notifier).openMedia(slotId, item);
   }
 
+  void _downloadClipboardUrl() {
+    final url = _detectedClipboardUrl;
+    if (url == null) return;
+    setState(() {
+      _lastHandledClipboardUrl = url;
+      _detectedClipboardUrl = null;
+    });
+    ref.read(downloadsProvider.notifier).startDownload(
+          sourceUrl: url,
+          title: summarizeVideoUrl(url),
+        );
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('已加入下载队列，可点击顶部下载图标查看进度'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
   void _dismissClipboardBanner() {
     setState(() {
       _lastHandledClipboardUrl = _detectedClipboardUrl;
@@ -109,6 +130,11 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
   Widget build(BuildContext context) {
     final layout = ref.watch(layoutProvider);
     final audioPolicy = ref.watch(audioPolicyProvider);
+    final activeDownloadCount = ref.watch(
+      downloadsProvider.select(
+        (tasks) => tasks.where((t) => t.status.isActive).length,
+      ),
+    );
     final layoutNotifier = ref.read(layoutProvider.notifier);
     final audioNotifier = ref.read(audioPolicyProvider.notifier);
     final slotsNotifier = ref.read(slotsProvider.notifier);
@@ -207,6 +233,9 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
                               onExitFullscreen: layoutNotifier.exitFullscreen,
                               onCheckClipboard: () =>
                                   _checkClipboardForVideoUrl(force: true),
+                              onOpenDownloads: () =>
+                                  showDownloadsSheet(context: context),
+                              activeDownloadCount: activeDownloadCount,
                               onCollapseToolbar:
                                   layoutNotifier.toggleToolbarVisible,
                               onOpenSettings: () {
@@ -227,6 +256,7 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
                         visibleSlotIds: layout.visibleSlotIds,
                         emptyTargetSlotId: _resolveEmptyOrActiveSlot(layout),
                         onAddToSlot: _openClipboardInSlot,
+                        onDownload: _downloadClipboardUrl,
                         onDismiss: _dismissClipboardBanner,
                       ),
                     const Expanded(child: SplitLayoutView()),

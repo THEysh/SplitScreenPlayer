@@ -15,6 +15,8 @@ class WorkspaceTopToolbar extends StatelessWidget {
     required this.onUnmuteAll,
     required this.onExitFullscreen,
     required this.onCheckClipboard,
+    required this.onOpenDownloads,
+    required this.activeDownloadCount,
     required this.onCollapseToolbar,
     required this.onOpenSettings,
   });
@@ -28,6 +30,8 @@ class WorkspaceTopToolbar extends StatelessWidget {
   final VoidCallback onUnmuteAll;
   final VoidCallback onExitFullscreen;
   final VoidCallback onCheckClipboard;
+  final VoidCallback onOpenDownloads;
+  final int activeDownloadCount;
   final VoidCallback onCollapseToolbar;
   final VoidCallback onOpenSettings;
 
@@ -148,6 +152,18 @@ class WorkspaceTopToolbar extends StatelessWidget {
             visualDensity: VisualDensity.compact,
             onPressed: onCheckClipboard,
             icon: const Icon(Icons.content_paste_go_rounded, size: 19),
+          ),
+          IconButton(
+            tooltip: activeDownloadCount > 0
+                ? '下载管理（$activeDownloadCount 个进行中）'
+                : '下载管理',
+            visualDensity: VisualDensity.compact,
+            onPressed: onOpenDownloads,
+            icon: Badge(
+              isLabelVisible: activeDownloadCount > 0,
+              label: Text('$activeDownloadCount'),
+              child: const Icon(Icons.download_for_offline_outlined, size: 19),
+            ),
           ),
           IconButton(
             tooltip: '收起顶部工具栏 (T)',

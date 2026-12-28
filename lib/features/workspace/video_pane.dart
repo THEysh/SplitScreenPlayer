@@ -127,7 +127,7 @@ class _VideoPaneState extends ConsumerState<VideoPane> {
           ? const Color(0xFF22C55E)
           : (isSwapHovering
               ? const Color(0xFFF59E0B)
-              : (isActive ? const Color(0xFF3B82F6) : const Color(0xFF232936)));
+              : (isActive ? const Color(0xFF3B82F6) : const Color(0xFF1E2532)));
 
       return MouseRegion(
         onEnter: (_) => setState(() => _isHovered = true),
@@ -153,12 +153,12 @@ class _VideoPaneState extends ConsumerState<VideoPane> {
           },
           child: Container(
             decoration: BoxDecoration(
-              color: const Color(0xFF0A0D12),
-              borderRadius: BorderRadius.circular(8),
+              color: const Color(0xFF0E131D),
+              borderRadius: BorderRadius.circular(10),
               border: Border.all(
                 color: borderColor,
                 width: (isActive || _isFileDraggingOver || isSwapHovering)
-                    ? 2.0
+                    ? 1.5
                     : 1.0,
               ),
             ),

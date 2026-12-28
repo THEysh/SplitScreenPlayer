@@ -2,7 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 
+import '../../core/models/media_item.dart';
 import '../../core/models/slot_state.dart';
+import '../../providers/download_provider.dart';
 import '../../providers/layout_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/slot_providers.dart';
@@ -135,6 +137,9 @@ class PaneBottomBar extends ConsumerWidget {
                   if (!isCompact) ...[
                     _buildAspectFitButton(slotsNotifier),
                     _buildSubtitleMenu(ref, slotsNotifier),
+                    if (slot.currentMedia?.sourceType ==
+                        MediaSourceType.networkUrl)
+                      _buildDownloadButton(context, ref),
                     _buildScreenshotButton(context, slotsNotifier),
                   ],
                   IconButton(
@@ -264,6 +269,31 @@ class PaneBottomBar extends ConsumerWidget {
             ),
           ),
       ],
+    );
+  }
+
+  Widget _buildDownloadButton(BuildContext context, WidgetRef ref) {
+    final media = slot.currentMedia;
+    if (media == null) return const SizedBox.shrink();
+
+    return IconButton(
+      tooltip: '下载当前视频到本地',
+      iconSize: 18,
+      visualDensity: VisualDensity.compact,
+      onPressed: () {
+        ref.read(downloadsProvider.notifier).startDownload(
+              sourceUrl: media.uri,
+              title: media.title,
+              httpHeaders: media.httpHeaders,
+            );
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('已开始下载「${media.title}」，点击顶部下载图标查看进度'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      },
+      icon: const Icon(Icons.download_rounded, color: Colors.white70),
     );
   }
 
