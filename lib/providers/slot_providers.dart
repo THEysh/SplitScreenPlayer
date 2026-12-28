@@ -205,6 +205,19 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
     }
   }
 
+  /// 重新加载当前槽位媒体（常用于直播流网络波动后一键重连）
+  Future<void> reloadCurrent(int slotId) async {
+    final slot = state[slotId];
+    if (!slot.hasMedia) return;
+    await _openAtIndex(
+      slotId: slotId,
+      playlist: slot.playlist,
+      index: slot.currentIndex,
+      autoPlay: true,
+      activateSlot: false,
+    );
+  }
+
   /// 切换到队列中的指定索引
   Future<void> playIndex(int slotId, int index) async {
     final slot = state[slotId];
@@ -537,13 +550,14 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
         playUrl = resolved.url;
         headers = resolved.httpHeaders;
 
-        // 用解析出的真实标题更新展示（保留原始网页链接以便收藏/重启时重新获取未过期直链）
-        if (resolved.title.isNotEmpty &&
+        // 用解析出的真实标题与直播状态更新展示（保留原始网页链接以便收藏/重启时重新获取未过期直链）
+        if ((resolved.title.isNotEmpty || resolved.isLive) &&
             index < state[slotId].playlist.length &&
             state[slotId].playlist[index].id == item.id) {
           final updatedList = List<MediaItem>.from(state[slotId].playlist);
           updatedList[index] = updatedList[index].copyWith(
-            title: resolved.title,
+            title: resolved.title.isNotEmpty ? resolved.title : null,
+            isLive: resolved.isLive || updatedList[index].isLive,
           );
           _updateSlot(
             slotId,

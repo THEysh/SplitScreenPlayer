@@ -30,6 +30,30 @@ abstract final class PlatformActionsService {
   static bool get isMobile =>
       !kIsWeb && (Platform.isIOS || Platform.isAndroid);
 
+  /// 解析跨平台安全的应用缓存子目录（桌面端用户目录、iOS Library/Caches、Android 临时目录）
+  static Directory resolveCacheSubdirectory(String folderName) {
+    if (isDesktop) {
+      final home =
+          Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'];
+      if (home != null && home.isNotEmpty) {
+        return Directory(
+          '$home${Platform.pathSeparator}.split_screen_player${Platform.pathSeparator}$folderName',
+        );
+      }
+    }
+    if (!kIsWeb && Platform.isIOS) {
+      final home = Platform.environment['HOME'];
+      if (home != null && home.isNotEmpty) {
+        return Directory(
+          '$home${Platform.pathSeparator}Library${Platform.pathSeparator}Caches${Platform.pathSeparator}$folderName',
+        );
+      }
+    }
+    return Directory(
+      '${Directory.systemTemp.path}${Platform.pathSeparator}SplitScreenPlayer${Platform.pathSeparator}$folderName',
+    );
+  }
+
   /// 移动端切换屏幕方向锁定
   static Future<void> applyOrientationLock(OrientationLockMode mode) async {
     if (!isMobile) return;

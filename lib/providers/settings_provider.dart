@@ -20,9 +20,16 @@ final mediaPickerProvider = Provider<MediaPickerService>((ref) {
   return MediaPickerService();
 });
 
-/// 网页视频解析服务（B站 / Twitter(X)）
+/// 网页视频解析服务（响应设置变更自动重建：内置 B站/B站直播/X/YouTube + 桌面 yt-dlp + 全端 Cobalt）
 final webVideoResolverProvider = Provider<WebVideoResolver>((ref) {
-  return WebVideoResolver();
+  final settings = ref.watch(settingsProvider);
+  return WebVideoResolver.fromConfig(
+    enableYtDlp: settings.enableYtDlp,
+    ytDlpPath: settings.ytDlpPath,
+    cobaltApiUrl: settings.cobaltApiUrl,
+    cobaltApiKey: settings.cobaltApiKey,
+    preferOpenSourceResolvers: settings.preferOpenSourceResolvers,
+  );
 });
 
 /// 持久化存储服务
@@ -138,6 +145,40 @@ class SettingsNotifier extends Notifier<AppSettings> {
   Future<void> setMaxConcurrentMobilePlayers(int limit) async {
     final normalized = limit == 0 ? 0 : limit.clamp(2, 6);
     state = state.copyWith(maxConcurrentMobilePlayers: normalized);
+    await _storage.saveSettings(state);
+  }
+
+  Future<void> setEnableYtDlp(bool enabled) async {
+    state = state.copyWith(enableYtDlp: enabled);
+    await _storage.saveSettings(state);
+  }
+
+  Future<void> setYtDlpPath(String? path) async {
+    final trimmed = path?.trim();
+    state = (trimmed == null || trimmed.isEmpty)
+        ? state.copyWith(clearYtDlpPath: true)
+        : state.copyWith(ytDlpPath: trimmed);
+    await _storage.saveSettings(state);
+  }
+
+  Future<void> setCobaltConfig({String? apiUrl, String? apiKey}) async {
+    final trimmedUrl = apiUrl?.trim();
+    final trimmedKey = apiKey?.trim();
+    state = state.copyWith(
+      cobaltApiUrl: (trimmedUrl != null && trimmedUrl.isNotEmpty)
+          ? trimmedUrl
+          : null,
+      clearCobaltApiUrl: trimmedUrl == null || trimmedUrl.isEmpty,
+      cobaltApiKey: (trimmedKey != null && trimmedKey.isNotEmpty)
+          ? trimmedKey
+          : null,
+      clearCobaltApiKey: trimmedKey == null || trimmedKey.isEmpty,
+    );
+    await _storage.saveSettings(state);
+  }
+
+  Future<void> setPreferOpenSourceResolvers(bool prefer) async {
+    state = state.copyWith(preferOpenSourceResolvers: prefer);
     await _storage.saveSettings(state);
   }
 }

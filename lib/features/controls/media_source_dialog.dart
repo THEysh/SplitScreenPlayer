@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/media_item.dart';
 import '../../providers/settings_provider.dart';
+import '../iptv/iptv_sheet.dart';
 
 /// 弹窗：为指定窗口选择本地视频、系统相册视频、收藏源或网络 URL
 Future<MediaItem?> showMediaSourceDialog({
@@ -149,6 +150,19 @@ class _MediaSourceDialogState extends ConsumerState<_MediaSourceDialog> {
                     icon: const Icon(Icons.folder_open_rounded),
                     label: const Text('选择本地视频文件'),
                   ),
+                  if (!widget.appendMode)
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        final parentContext = Navigator.of(context).context;
+                        Navigator.of(context).pop();
+                        showIptvSheet(
+                          context: parentContext,
+                          targetSlotId: widget.slotId,
+                        );
+                      },
+                      icon: const Icon(Icons.live_tv_rounded, size: 18),
+                      label: const Text('IPTV / M3U 频道'),
+                    ),
                 ],
               ),
               if (favorites.isNotEmpty) ...[
@@ -186,7 +200,7 @@ class _MediaSourceDialogState extends ConsumerState<_MediaSourceDialog> {
                 child: Divider(height: 1),
               ),
               const Text(
-                '网络视频 URL（支持 MP4 / MKV / HLS / Jellyfin / B站 / Twitter(X)）',
+                '网络视频 URL（支持 MP4 / MKV / HLS / Jellyfin / B站与直播 / YouTube / X）',
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
               ),
               const SizedBox(height: 8),

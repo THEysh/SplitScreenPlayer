@@ -64,6 +64,9 @@ class DownloadsNotifier extends Notifier<List<DownloadTask>> {
           _markCancelled(taskId);
           return;
         }
+        if (resolved.isLive) {
+          throw const FormatException('直播流暂不支持离线整片下载');
+        }
         downloadUrl = resolved.url;
         headers = resolved.httpHeaders;
         if (resolved.title.isNotEmpty) {

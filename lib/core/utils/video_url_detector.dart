@@ -48,7 +48,26 @@ String? extractVideoUrlFromText(String? rawText) {
       lowerFull.contains('video.mkv') ||
       lowerFull.contains('video.mp4');
 
-  return (hasVideoExt || hasStreamHint) ? candidate : null;
+  // 常见主流视频/直播站点（可通过桌面 yt-dlp 或远程 Cobalt 网关解析）
+  final host = uri.host.toLowerCase();
+  const knownVideoHosts = <String>[
+    'youtube.com',
+    'youtu.be',
+    'twitch.tv',
+    'huya.com',
+    'douyu.com',
+    'douyin.com',
+    'iesdouyin.com',
+    'xiaohongshu.com',
+    'xhslink.com',
+    'tiktok.com',
+    'vimeo.com',
+  ];
+  final isKnownVideoSite = knownVideoHosts.any(
+    (domain) => host == domain || host.endsWith('.$domain'),
+  );
+
+  return (hasVideoExt || hasStreamHint || isKnownVideoSite) ? candidate : null;
 }
 
 /// 从视频链接中提取简短展示名

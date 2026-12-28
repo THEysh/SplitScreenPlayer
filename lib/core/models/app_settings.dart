@@ -62,6 +62,11 @@ class AppSettings {
     this.customGridTemplates = const [],
     this.downloadDirectory,
     this.maxConcurrentMobilePlayers = 4,
+    this.enableYtDlp = true,
+    this.ytDlpPath,
+    this.cobaltApiUrl,
+    this.cobaltApiKey,
+    this.preferOpenSourceResolvers = false,
   });
 
   final SplitLayoutType defaultLayout;
@@ -73,6 +78,16 @@ class AppSettings {
   final String? downloadDirectory;
   /// 移动端最大并发播放路数（0 表示不限制，默认 4 路防 iOS/Android 内存溢出）
   final int maxConcurrentMobilePlayers;
+  /// 桌面端是否启用本机 yt-dlp 解析兜底
+  final bool enableYtDlp;
+  /// 可选自定义 yt-dlp 可执行文件路径（留空则自动查找系统 PATH）
+  final String? ytDlpPath;
+  /// 可选开源 Cobalt 远程解析服务地址（例如 http://192.168.1.178:9000）
+  final String? cobaltApiUrl;
+  /// 可选 Cobalt API Key（对应服务端 Api-Key 认证）
+  final String? cobaltApiKey;
+  /// 是否优先使用开源外部引擎（yt-dlp / Cobalt）替代内置直连解析
+  final bool preferOpenSourceResolvers;
 
   AppSettings copyWith({
     SplitLayoutType? defaultLayout,
@@ -84,6 +99,14 @@ class AppSettings {
     String? downloadDirectory,
     bool clearDownloadDirectory = false,
     int? maxConcurrentMobilePlayers,
+    bool? enableYtDlp,
+    String? ytDlpPath,
+    bool clearYtDlpPath = false,
+    String? cobaltApiUrl,
+    bool clearCobaltApiUrl = false,
+    String? cobaltApiKey,
+    bool clearCobaltApiKey = false,
+    bool? preferOpenSourceResolvers,
   }) {
     return AppSettings(
       defaultLayout: defaultLayout ?? this.defaultLayout,
@@ -97,6 +120,14 @@ class AppSettings {
           : (downloadDirectory ?? this.downloadDirectory),
       maxConcurrentMobilePlayers:
           maxConcurrentMobilePlayers ?? this.maxConcurrentMobilePlayers,
+      enableYtDlp: enableYtDlp ?? this.enableYtDlp,
+      ytDlpPath: clearYtDlpPath ? null : (ytDlpPath ?? this.ytDlpPath),
+      cobaltApiUrl:
+          clearCobaltApiUrl ? null : (cobaltApiUrl ?? this.cobaltApiUrl),
+      cobaltApiKey:
+          clearCobaltApiKey ? null : (cobaltApiKey ?? this.cobaltApiKey),
+      preferOpenSourceResolvers:
+          preferOpenSourceResolvers ?? this.preferOpenSourceResolvers,
     );
   }
 
@@ -111,6 +142,13 @@ class AppSettings {
         if (downloadDirectory != null && downloadDirectory!.isNotEmpty)
           'downloadDirectory': downloadDirectory,
         'maxConcurrentMobilePlayers': maxConcurrentMobilePlayers,
+        'enableYtDlp': enableYtDlp,
+        if (ytDlpPath != null && ytDlpPath!.isNotEmpty) 'ytDlpPath': ytDlpPath,
+        if (cobaltApiUrl != null && cobaltApiUrl!.isNotEmpty)
+          'cobaltApiUrl': cobaltApiUrl,
+        if (cobaltApiKey != null && cobaltApiKey!.isNotEmpty)
+          'cobaltApiKey': cobaltApiKey,
+        'preferOpenSourceResolvers': preferOpenSourceResolvers,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -133,6 +171,9 @@ class AppSettings {
 
     final rawDir = (json['downloadDirectory'] as String?)?.trim();
     final rawLimit = (json['maxConcurrentMobilePlayers'] as num?)?.toInt() ?? 4;
+    final rawYtDlpPath = (json['ytDlpPath'] as String?)?.trim();
+    final rawCobaltUrl = (json['cobaltApiUrl'] as String?)?.trim();
+    final rawCobaltKey = (json['cobaltApiKey'] as String?)?.trim();
 
     return AppSettings(
       defaultLayout: SplitLayoutType.fromName(json['defaultLayout'] as String?),
@@ -145,6 +186,15 @@ class AppSettings {
       customGridTemplates: templates,
       downloadDirectory: (rawDir != null && rawDir.isNotEmpty) ? rawDir : null,
       maxConcurrentMobilePlayers: rawLimit == 0 ? 0 : rawLimit.clamp(2, 6),
+      enableYtDlp: (json['enableYtDlp'] as bool?) ?? true,
+      ytDlpPath:
+          (rawYtDlpPath != null && rawYtDlpPath.isNotEmpty) ? rawYtDlpPath : null,
+      cobaltApiUrl:
+          (rawCobaltUrl != null && rawCobaltUrl.isNotEmpty) ? rawCobaltUrl : null,
+      cobaltApiKey:
+          (rawCobaltKey != null && rawCobaltKey.isNotEmpty) ? rawCobaltKey : null,
+      preferOpenSourceResolvers:
+          (json['preferOpenSourceResolvers'] as bool?) ?? false,
     );
   }
 }

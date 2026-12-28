@@ -51,6 +51,7 @@ class PaneBottomBar extends ConsumerWidget {
             child: PaneProgressBar(
               slotId: slot.slotId,
               player: player,
+              isLive: slot.currentMedia?.isLive ?? false,
             ),
           ),
           LayoutBuilder(
@@ -139,7 +140,8 @@ class PaneBottomBar extends ConsumerWidget {
                     _buildAspectFitButton(slotsNotifier),
                     _buildSubtitleMenu(ref, slotsNotifier),
                     if (slot.currentMedia?.sourceType ==
-                        MediaSourceType.networkUrl)
+                            MediaSourceType.networkUrl &&
+                        !(slot.currentMedia?.isLive ?? false))
                       _buildDownloadButton(context, ref),
                     _buildScreenshotButton(context, slotsNotifier),
                   ],

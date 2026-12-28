@@ -6,11 +6,17 @@ import 'package:split_screen_player/app.dart';
 import 'package:split_screen_player/core/models/app_settings.dart';
 import 'package:split_screen_player/core/models/download_task.dart';
 import 'package:split_screen_player/core/models/grid_cell_spec.dart';
+import 'package:split_screen_player/core/models/iptv_channel.dart';
 import 'package:split_screen_player/core/models/layout_state.dart';
 import 'package:split_screen_player/core/models/media_item.dart';
 import 'package:split_screen_player/core/models/slot_state.dart';
 import 'package:split_screen_player/core/services/download_service.dart';
+import 'package:split_screen_player/core/services/m3u_parser.dart';
 import 'package:split_screen_player/core/services/platform_actions_service.dart';
+import 'package:split_screen_player/core/services/resolvers/bilibili_live_resolver.dart';
+import 'package:split_screen_player/core/services/resolvers/cobalt_api_resolver.dart';
+import 'package:split_screen_player/core/services/resolvers/youtube_resolver.dart';
+import 'package:split_screen_player/core/services/resolvers/yt_dlp_resolver.dart';
 import 'package:split_screen_player/core/services/storage_service.dart';
 import 'package:split_screen_player/core/services/web_video_resolver.dart';
 import 'package:split_screen_player/core/utils/time_formatter.dart';
@@ -104,7 +110,7 @@ void main() {
     expect(find.textContaining('保存目录：'), findsOneWidget);
   });
 
-  group('WebVideoResolver plugin registry', () {
+  group('WebVideoResolver plugin registry & fallback chain', () {
     test('delegates to custom registered VideoSourceResolver', () async {
       final registry = WebVideoResolver(
         resolvers: [const _MockCustomResolver()],
@@ -115,6 +121,128 @@ void main() {
       expect(resolved.url, 'https://cdn.example/42.mp4');
       expect(resolved.httpHeaders['X-Test'], '1');
     });
+
+    test('automatically falls back to open-source engine when primary fails', () async {
+      final chain = WebVideoResolver(
+        resolvers: const [_FailingMockResolver()],
+        fallbackResolvers: const [_MockCustomResolver()],
+      );
+      final resolved = await chain.resolve('https://custom.example/watch/99');
+      expect(resolved.url, 'https://cdn.example/99.mp4');
+
+      final preferFallbackChain = WebVideoResolver(
+        resolvers: const [_FailingMockResolver()],
+        fallbackResolvers: const [_MockCustomResolver()],
+        preferFallback: true,
+      );
+      final resolved2 = await preferFallbackChain.resolve(
+        'https://custom.example/watch/100',
+      );
+      expect(resolved2.url, 'https://cdn.example/100.mp4');
+    });
+
+    test('recognizes Bilibili Live, YouTube, and parses yt-dlp / Cobalt JSON', () {
+      const biliLive = BilibiliLiveResolver();
+      expect(biliLive.canResolve('https://live.bilibili.com/21452505'), isTrue);
+      expect(biliLive.summarize('https://live.bilibili.com/21452505'), 'B站直播 · #21452505');
+
+      const yt = YouTubeResolver();
+      expect(yt.canResolve('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), isTrue);
+      expect(yt.canResolve('https://youtu.be/dQw4w9WgXcQ?t=10'), isTrue);
+      expect(yt.summarize('https://youtu.be/dQw4w9WgXcQ'), 'YouTube · dQw4w9WgXcQ');
+      expect(yt.canResolve('https://example.com/dQw4w9WgXcQ'), isFalse);
+
+      final ytDlpParsed = YtDlpResolver.parseInfoJson(
+        {
+          'title': 'Live Event',
+          'is_live': true,
+          'url': 'https://cdn.example/live.m3u8',
+          'http_headers': {'Referer': 'https://twitch.tv/'},
+        },
+        fallbackTitle: 'fallback',
+      );
+      expect(ytDlpParsed.isLive, isTrue);
+      expect(ytDlpParsed.url, 'https://cdn.example/live.m3u8');
+      expect(ytDlpParsed.httpHeaders['Referer'], 'https://twitch.tv/');
+
+      final cobaltTunnel = CobaltApiResolver.parseResponse(
+        {
+          'status': 'tunnel',
+          'url': 'https://cobalt.local/tunnel/abc',
+          'filename': 'demo.mp4',
+        },
+        fallbackTitle: 'fallback',
+      );
+      expect(cobaltTunnel.url, 'https://cobalt.local/tunnel/abc');
+      expect(cobaltTunnel.title, 'demo.mp4');
+
+      final cobaltPicker = CobaltApiResolver.parseResponse(
+        {
+          'status': 'picker',
+          'picker': [
+            {'type': 'photo', 'url': 'https://a/img.jpg'},
+            {'type': 'video', 'url': 'https://a/clip.mp4'},
+          ],
+        },
+        fallbackTitle: 'Tweet Clip',
+      );
+      expect(cobaltPicker.url, 'https://a/clip.mp4');
+    });
+  });
+
+  group('M3uParser', () {
+    test('parses standard #EXTM3U with group, logo, and VLC headers', () {
+      const sample = '''
+#EXTM3U
+#EXTINF:-1 tvg-logo="https://img/1.png" group-title="体育赛事",CCTV-5 体育
+#EXTVLCOPT:http-user-agent=CustomUA/1.0
+#EXTVLCOPT:http-referrer=https://tv.example/
+http://stream.example/cctv5.m3u8
+#EXTINF:-1 group-title="新闻",BBC World
+https://stream.example/bbc.m3u8
+''';
+      final channels = M3uParser.parse(sample);
+      expect(channels.length, 2);
+      expect(channels[0].name, 'CCTV-5 体育');
+      expect(channels[0].group, '体育赛事');
+      expect(channels[0].logoUrl, 'https://img/1.png');
+      expect(channels[0].httpHeaders['User-Agent'], 'CustomUA/1.0');
+      expect(channels[0].httpHeaders['Referer'], 'https://tv.example/');
+      expect(channels[1].name, 'BBC World');
+      expect(channels[1].group, '新闻');
+    });
+
+    test('parses Chinese TXT genre playlist format', () {
+      const sample = '''
+央视频道,#genre#
+CCTV-1,http://192.168.1.2/cctv1.m3u8
+卫视频道,#genre#
+湖南卫视,rtmp://192.168.1.2/live/hunan
+''';
+      final channels = M3uParser.parse(sample);
+      expect(channels.length, 2);
+      expect(channels[0].group, '央视频道');
+      expect(channels[0].name, 'CCTV-1');
+      expect(channels[1].group, '卫视频道');
+      expect(channels[1].url, 'rtmp://192.168.1.2/live/hunan');
+    });
+  });
+
+  testWidgets('IPTV sheet opens cleanly from top toolbar', (tester) async {
+    tester.view.physicalSize = const Size(1280, 760);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const ProviderScope(child: SplitScreenPlayerApp()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('IPTV / M3U 频道'));
+    await tester.pumpAndSettle();
+    expect(find.text('IPTV / M3U 频道 (0)'), findsOneWidget);
+    expect(find.text('导入本地 M3U / TXT'), findsOneWidget);
   });
 
   group('calculateEffectiveVolume', () {
@@ -307,6 +435,11 @@ void main() {
           rememberLastSession: true,
           downloadDirectory: r'D:\Downloads\SplitScreen',
           maxConcurrentMobilePlayers: 3,
+          enableYtDlp: false,
+          ytDlpPath: r'C:\tools\yt-dlp.exe',
+          cobaltApiUrl: 'http://192.168.1.178:9000',
+          cobaltApiKey: 'secret-key',
+          preferOpenSourceResolvers: true,
           favoriteSources: [fav],
         ),
       );
@@ -317,7 +450,26 @@ void main() {
       expect(loaded.backgroundPolicy, BackgroundPolicy.keepPlaying);
       expect(loaded.downloadDirectory, r'D:\Downloads\SplitScreen');
       expect(loaded.maxConcurrentMobilePlayers, 3);
+      expect(loaded.enableYtDlp, isFalse);
+      expect(loaded.ytDlpPath, r'C:\tools\yt-dlp.exe');
+      expect(loaded.cobaltApiUrl, 'http://192.168.1.178:9000');
+      expect(loaded.cobaltApiKey, 'secret-key');
+      expect(loaded.preferOpenSourceResolvers, isTrue);
       expect(loaded.favoriteSources, [fav]);
+
+      final iptvSource = IptvPlaylistSource(
+        id: 'src-1',
+        name: '家庭直播',
+        uri: 'http://192.168.1.178/iptv.m3u',
+        isLocalFile: false,
+        channelCount: 12,
+        updatedAt: DateTime(2026, 12, 28),
+      );
+      await storage.saveIptvSources([iptvSource]);
+      final loadedIptv = await storage.loadIptvSources();
+      expect(loadedIptv.length, 1);
+      expect(loadedIptv.first.name, '家庭直播');
+      expect(loadedIptv.first.channelCount, 12);
 
       await storage.saveSession(
         const SavedSessionSnapshot(
@@ -465,6 +617,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('设置与偏好'), findsOneWidget);
 
+    await tester.scrollUntilVisible(find.text('开源视频源解析引擎'), 200);
+    expect(find.text('开源视频源解析引擎'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text('添加常用源'), 200);
     await tester.tap(find.text('添加常用源'));
     await tester.pumpAndSettle();
     expect(find.text('添加常用视频源'), findsOneWidget);
@@ -525,6 +681,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('设置与偏好'), findsOneWidget);
     expect(find.text('后台 / 切屏播放策略'), findsOneWidget);
+    expect(find.text('开源视频源解析引擎'), findsOneWidget);
   });
 
   testWidgets('Multi-screen responsive matrix (320px to 1280px) has zero overflow', (
@@ -573,6 +730,24 @@ void main() {
       await tester.pumpAndSettle();
     }
   });
+}
+
+class _FailingMockResolver implements VideoSourceResolver {
+  const _FailingMockResolver();
+
+  @override
+  String get name => 'FailingPrimary';
+
+  @override
+  bool canResolve(String url) => url.startsWith('https://custom.example/watch/');
+
+  @override
+  String? summarize(String url) => null;
+
+  @override
+  Future<ResolvedMedia> resolve(String url) async {
+    throw const FormatException('simulated upstream error');
+  }
 }
 
 class _MockCustomResolver implements VideoSourceResolver {

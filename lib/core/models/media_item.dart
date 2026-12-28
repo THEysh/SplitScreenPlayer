@@ -20,6 +20,7 @@ class MediaItem {
     required this.uri,
     required this.sourceType,
     this.httpHeaders = const {},
+    this.isLive = false,
   });
 
   final String id;
@@ -27,11 +28,13 @@ class MediaItem {
   final String uri;
   final MediaSourceType sourceType;
   final Map<String, String> httpHeaders;
+  final bool isLive;
 
   MediaItem copyWith({
     String? title,
     String? uri,
     Map<String, String>? httpHeaders,
+    bool? isLive,
   }) {
     return MediaItem(
       id: id,
@@ -39,6 +42,7 @@ class MediaItem {
       uri: uri ?? this.uri,
       sourceType: sourceType,
       httpHeaders: httpHeaders ?? this.httpHeaders,
+      isLive: isLive ?? this.isLive,
     );
   }
 
@@ -48,6 +52,7 @@ class MediaItem {
         'uri': uri,
         'sourceType': sourceType.name,
         if (httpHeaders.isNotEmpty) 'httpHeaders': httpHeaders,
+        if (isLive) 'isLive': true,
       };
 
   factory MediaItem.fromJson(Map<String, dynamic> json) {
@@ -68,6 +73,7 @@ class MediaItem {
       uri: (json['uri'] as String?) ?? '',
       sourceType: MediaSourceType.fromName(json['sourceType'] as String?),
       httpHeaders: headers.isEmpty ? const {} : Map.unmodifiable(headers),
+      isLive: (json['isLive'] as bool?) ?? false,
     );
   }
 
@@ -78,9 +84,10 @@ class MediaItem {
         other.id == id &&
         other.title == title &&
         other.uri == uri &&
-        other.sourceType == sourceType;
+        other.sourceType == sourceType &&
+        other.isLive == isLive;
   }
 
   @override
-  int get hashCode => Object.hash(id, title, uri, sourceType);
+  int get hashCode => Object.hash(id, title, uri, sourceType, isLive);
 }

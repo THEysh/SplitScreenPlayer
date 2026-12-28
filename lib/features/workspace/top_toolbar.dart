@@ -16,6 +16,7 @@ class WorkspaceTopToolbar extends StatelessWidget {
     required this.onUnmuteAll,
     required this.onExitFullscreen,
     required this.onCheckClipboard,
+    required this.onOpenIptv,
     required this.onOpenDownloads,
     required this.activeDownloadCount,
     this.orientationLock = OrientationLockMode.auto,
@@ -33,6 +34,7 @@ class WorkspaceTopToolbar extends StatelessWidget {
   final VoidCallback onUnmuteAll;
   final VoidCallback onExitFullscreen;
   final VoidCallback onCheckClipboard;
+  final VoidCallback onOpenIptv;
   final VoidCallback onOpenDownloads;
   final int activeDownloadCount;
   final OrientationLockMode orientationLock;
@@ -152,6 +154,12 @@ class WorkspaceTopToolbar extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 4),
+          IconButton(
+            tooltip: 'IPTV / M3U 频道',
+            visualDensity: VisualDensity.compact,
+            onPressed: onOpenIptv,
+            icon: const Icon(Icons.live_tv_rounded, size: 19),
+          ),
           IconButton(
             tooltip: '检测剪贴板视频链接',
             visualDensity: VisualDensity.compact,

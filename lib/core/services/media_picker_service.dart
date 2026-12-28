@@ -39,6 +39,22 @@ class MediaPickerService {
     );
   }
 
+  /// 选择本地 M3U / M3U8 频道列表文件
+  Future<({String path, String name})?> pickM3uFile() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['m3u', 'm3u8', 'txt'],
+      allowMultiple: false,
+    );
+    final file = result?.files.singleOrNull;
+    final path = file?.path;
+    if (path == null || path.isEmpty) return null;
+    return (
+      path: path,
+      name: file?.name.isNotEmpty == true ? file!.name : extractBasename(path),
+    );
+  }
+
   /// 桌面端选择默认下载目录
   Future<String?> pickDirectory() {
     return FilePicker.platform.getDirectoryPath(
@@ -57,7 +73,12 @@ class MediaPickerService {
     );
   }
 
-  MediaItem fromNetworkUrl(String rawUrl, {String? title}) {
+  MediaItem fromNetworkUrl(
+    String rawUrl, {
+    String? title,
+    Map<String, String> httpHeaders = const {},
+    bool isLive = false,
+  }) {
     final trimmed = rawUrl.trim();
     final uri = Uri.tryParse(trimmed);
     final fallbackTitle = (uri != null && uri.pathSegments.isNotEmpty)
@@ -70,6 +91,8 @@ class MediaPickerService {
           : (fallbackTitle.isNotEmpty ? fallbackTitle : '网络视频'),
       uri: trimmed,
       sourceType: MediaSourceType.networkUrl,
+      httpHeaders: httpHeaders,
+      isLive: isLive,
     );
   }
 

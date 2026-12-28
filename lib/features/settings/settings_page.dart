@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/models/layout_state.dart';
 import '../../core/services/download_service.dart';
 import '../../providers/settings_provider.dart';
+import 'resolver_settings_card.dart';
 
 /// 应用设置页：默认布局、默认音频策略、后台策略、记住上次会话、常用视频源收藏管理
 class SettingsPage extends ConsumerWidget {
@@ -171,6 +172,8 @@ class SettingsPage extends ConsumerWidget {
               ),
             ],
           ),
+          const SizedBox(height: 18),
+          const ResolverSettingsCard(),
           const SizedBox(height: 18),
           _SectionCard(
             title: '常用视频源收藏夹 (${settings.favoriteSources.length})',

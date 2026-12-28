@@ -5,16 +5,18 @@ import 'package:media_kit/media_kit.dart';
 import '../../core/utils/time_formatter.dart';
 import '../../providers/slot_providers.dart';
 
-/// 独立抽离的进度条组件：按 250ms 节流刷新，仅局部重绘不拖累父树
+/// 独立抽离的进度条组件：按 250ms 节流刷新，仅局部重绘不拖累父树；直播流自动展示 LIVE 徽章
 class PaneProgressBar extends ConsumerStatefulWidget {
   const PaneProgressBar({
     super.key,
     required this.slotId,
     required this.player,
+    this.isLive = false,
   });
 
   final int slotId;
   final Player player;
+  final bool isLive;
 
   @override
   ConsumerState<PaneProgressBar> createState() => _PaneProgressBarState();
@@ -48,6 +50,50 @@ class _PaneProgressBarState extends ConsumerState<PaneProgressBar> {
   @override
   Widget build(BuildContext context) {
     final slotsNotifier = ref.read(slotsProvider.notifier);
+
+    if (widget.isLive) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: const Color(0xFFDC2626),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.circle, size: 7, color: Colors.white),
+                  SizedBox(width: 4),
+                  Text(
+                    'LIVE 直播中',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Spacer(),
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                foregroundColor: Colors.white70,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                textStyle: const TextStyle(fontSize: 11),
+              ),
+              onPressed: () => slotsNotifier.reloadCurrent(widget.slotId),
+              icon: const Icon(Icons.refresh_rounded, size: 14),
+              label: const Text('刷新重连'),
+            ),
+          ],
+        ),
+      );
+    }
 
     return StreamBuilder<Duration>(
       stream: widget.player.stream.duration,
