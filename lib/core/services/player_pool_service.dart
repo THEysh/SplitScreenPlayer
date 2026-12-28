@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+import 'platform_actions_service.dart';
+
 /// 单个常驻播放器槽位实例（Player + VideoController 绑定）
 class PlayerSlotInstance {
   PlayerSlotInstance({
@@ -25,7 +27,7 @@ class PlayerPoolService {
 
   final Map<int, PlayerSlotInstance> _instances = {};
 
-  bool get _isMobile => !kIsWeb && (Platform.isIOS || Platform.isAndroid);
+  bool get _isMobile => PlatformActionsService.isMobile;
 
   /// 按需获取或创建指定槽位的播放器实例（针对 iOS / Android / 桌面分别调优硬解与渲染）
   PlayerSlotInstance ensureSlot(int slotId) {

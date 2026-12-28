@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/layout_state.dart';
+import '../../core/services/platform_actions_service.dart';
 
 /// 主工作区顶部工具栏：布局切换（点「自由网格」直接进入设计页）、多路音频策略、一键静音、剪贴板、收起与设置
 class WorkspaceTopToolbar extends StatelessWidget {
@@ -17,6 +18,8 @@ class WorkspaceTopToolbar extends StatelessWidget {
     required this.onCheckClipboard,
     required this.onOpenDownloads,
     required this.activeDownloadCount,
+    this.orientationLock = OrientationLockMode.auto,
+    this.onCycleOrientationLock,
     required this.onCollapseToolbar,
     required this.onOpenSettings,
   });
@@ -32,6 +35,8 @@ class WorkspaceTopToolbar extends StatelessWidget {
   final VoidCallback onCheckClipboard;
   final VoidCallback onOpenDownloads;
   final int activeDownloadCount;
+  final OrientationLockMode orientationLock;
+  final VoidCallback? onCycleOrientationLock;
   final VoidCallback onCollapseToolbar;
   final VoidCallback onOpenSettings;
 
@@ -165,6 +170,25 @@ class WorkspaceTopToolbar extends StatelessWidget {
               child: const Icon(Icons.download_for_offline_outlined, size: 19),
             ),
           ),
+          if (PlatformActionsService.isMobile && onCycleOrientationLock != null)
+            IconButton(
+              tooltip: '屏幕方向：${orientationLock.label}（点击切换）',
+              visualDensity: VisualDensity.compact,
+              onPressed: onCycleOrientationLock,
+              icon: Icon(
+                switch (orientationLock) {
+                  OrientationLockMode.auto => Icons.screen_rotation_outlined,
+                  OrientationLockMode.landscape =>
+                    Icons.screen_lock_landscape_rounded,
+                  OrientationLockMode.portrait =>
+                    Icons.screen_lock_portrait_rounded,
+                },
+                size: 19,
+                color: orientationLock == OrientationLockMode.auto
+                    ? null
+                    : const Color(0xFF60A5FA),
+              ),
+            ),
           IconButton(
             tooltip: '收起顶部工具栏 (T)',
             visualDensity: VisualDensity.compact,

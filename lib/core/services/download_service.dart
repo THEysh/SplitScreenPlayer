@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'platform_actions_service.dart';
+
 /// 取消句柄：用于随时中止进行中的流式下载并清理临时文件
 class DownloadCancelToken {
   bool _cancelled = false;
@@ -25,8 +27,7 @@ class DownloadCancelToken {
 
 /// 纯 Dart 流式视频下载引擎（支持自定义 Referer/UA、大文件分块写盘、自定义目录与取消）
 class DownloadService {
-  static bool get supportsCustomDirectory =>
-      !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
+  static bool get supportsCustomDirectory => PlatformActionsService.isDesktop;
 
   static Directory resolveDownloadDirectory({String? customPath}) {
     final trimmed = customPath?.trim();

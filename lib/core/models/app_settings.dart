@@ -61,6 +61,7 @@ class AppSettings {
     this.favoriteSources = const [],
     this.customGridTemplates = const [],
     this.downloadDirectory,
+    this.maxConcurrentMobilePlayers = 4,
   });
 
   final SplitLayoutType defaultLayout;
@@ -70,6 +71,8 @@ class AppSettings {
   final List<MediaItem> favoriteSources;
   final List<SavedGridTemplate> customGridTemplates;
   final String? downloadDirectory;
+  /// 移动端最大并发播放路数（0 表示不限制，默认 4 路防 iOS/Android 内存溢出）
+  final int maxConcurrentMobilePlayers;
 
   AppSettings copyWith({
     SplitLayoutType? defaultLayout,
@@ -80,6 +83,7 @@ class AppSettings {
     List<SavedGridTemplate>? customGridTemplates,
     String? downloadDirectory,
     bool clearDownloadDirectory = false,
+    int? maxConcurrentMobilePlayers,
   }) {
     return AppSettings(
       defaultLayout: defaultLayout ?? this.defaultLayout,
@@ -91,6 +95,8 @@ class AppSettings {
       downloadDirectory: clearDownloadDirectory
           ? null
           : (downloadDirectory ?? this.downloadDirectory),
+      maxConcurrentMobilePlayers:
+          maxConcurrentMobilePlayers ?? this.maxConcurrentMobilePlayers,
     );
   }
 
@@ -104,6 +110,7 @@ class AppSettings {
             customGridTemplates.map((e) => e.toJson()).toList(),
         if (downloadDirectory != null && downloadDirectory!.isNotEmpty)
           'downloadDirectory': downloadDirectory,
+        'maxConcurrentMobilePlayers': maxConcurrentMobilePlayers,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -125,6 +132,7 @@ class AppSettings {
         : const <SavedGridTemplate>[];
 
     final rawDir = (json['downloadDirectory'] as String?)?.trim();
+    final rawLimit = (json['maxConcurrentMobilePlayers'] as num?)?.toInt() ?? 4;
 
     return AppSettings(
       defaultLayout: SplitLayoutType.fromName(json['defaultLayout'] as String?),
@@ -136,6 +144,7 @@ class AppSettings {
       favoriteSources: favorites,
       customGridTemplates: templates,
       downloadDirectory: (rawDir != null && rawDir.isNotEmpty) ? rawDir : null,
+      maxConcurrentMobilePlayers: rawLimit == 0 ? 0 : rawLimit.clamp(2, 6),
     );
   }
 }

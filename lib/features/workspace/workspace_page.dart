@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/layout_state.dart';
+import '../../core/services/platform_actions_service.dart';
 import '../../core/utils/video_url_detector.dart';
 import '../../providers/download_provider.dart';
 import '../../providers/layout_provider.dart';
@@ -30,6 +31,7 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
   late final AppLifecycleListener _lifecycleListener;
   String? _detectedClipboardUrl;
   String? _lastHandledClipboardUrl;
+  OrientationLockMode _orientationLock = OrientationLockMode.auto;
 
   @override
   void initState() {
@@ -51,8 +53,17 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
 
   @override
   void dispose() {
+    if (_orientationLock != OrientationLockMode.auto) {
+      PlatformActionsService.applyOrientationLock(OrientationLockMode.auto);
+    }
     _lifecycleListener.dispose();
     super.dispose();
+  }
+
+  Future<void> _cycleOrientationLock() async {
+    final next = _orientationLock.next;
+    setState(() => _orientationLock = next);
+    await PlatformActionsService.applyOrientationLock(next);
   }
 
   Future<void> _checkClipboardForVideoUrl({bool force = false}) async {
@@ -236,6 +247,8 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
                               onOpenDownloads: () =>
                                   showDownloadsSheet(context: context),
                               activeDownloadCount: activeDownloadCount,
+                              orientationLock: _orientationLock,
+                              onCycleOrientationLock: _cycleOrientationLock,
                               onCollapseToolbar:
                                   layoutNotifier.toggleToolbarVisible,
                               onOpenSettings: () {

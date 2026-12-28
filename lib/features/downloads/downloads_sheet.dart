@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/download_task.dart';
 import '../../core/services/download_service.dart';
+import '../../core/services/platform_actions_service.dart';
 import '../../providers/download_provider.dart';
 import '../../providers/layout_provider.dart';
 import '../../providers/settings_provider.dart';
@@ -123,6 +124,12 @@ class _DownloadsSheet extends ConsumerWidget {
                           task: task,
                           onCancel: () => notifier.cancelDownload(task.id),
                           onRemove: () => notifier.removeTask(task.id),
+                          onRevealInFolder: (PlatformActionsService.isDesktop &&
+                                  task.savePath != null)
+                              ? () => PlatformActionsService.revealFileInFolder(
+                                    task.savePath!,
+                                  )
+                              : null,
                           onPlayLocal: task.savePath == null
                               ? null
                               : () async {
@@ -155,12 +162,14 @@ class _DownloadTaskTile extends StatelessWidget {
     required this.task,
     required this.onCancel,
     required this.onRemove,
+    this.onRevealInFolder,
     this.onPlayLocal,
   });
 
   final DownloadTask task;
   final VoidCallback onCancel;
   final VoidCallback onRemove;
+  final VoidCallback? onRevealInFolder;
   final VoidCallback? onPlayLocal;
 
   @override
@@ -221,6 +230,18 @@ class _DownloadTaskTile extends StatelessWidget {
                     onPressed: onPlayLocal,
                     icon: const Icon(Icons.play_arrow_rounded, size: 15),
                     label: const Text('播放'),
+                  ),
+                if (task.status == DownloadStatus.completed &&
+                    onRevealInFolder != null)
+                  IconButton(
+                    tooltip: '打开所在目录',
+                    iconSize: 18,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: onRevealInFolder,
+                    icon: const Icon(
+                      Icons.folder_open_rounded,
+                      color: Colors.white70,
+                    ),
                   ),
                 IconButton(
                   tooltip: '移除记录',

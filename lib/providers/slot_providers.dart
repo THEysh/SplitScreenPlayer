@@ -10,9 +10,25 @@ import '../core/models/app_settings.dart';
 import '../core/models/layout_state.dart';
 import '../core/models/media_item.dart';
 import '../core/models/slot_state.dart';
+import '../core/services/platform_actions_service.dart';
 import '../core/services/player_pool_service.dart';
 import 'layout_provider.dart';
 import 'settings_provider.dart';
+
+/// 当移动端同时播放路数超出上限时，返回应自动暂停的最早非激活槽位；未超限返回 null
+int? findSlotToPauseForConcurrencyLimit({
+  required List<int> playingOrder,
+  required int activeSlotId,
+  required int maxConcurrent,
+}) {
+  if (maxConcurrent <= 0 || playingOrder.length <= maxConcurrent) {
+    return null;
+  }
+  for (final slotId in playingOrder) {
+    if (slotId != activeSlotId) return slotId;
+  }
+  return playingOrder.first;
+}
 
 /// 计算指定槽位实际下发给 libmpv 的音量值（0.0 ~ 100.0）
 double calculateEffectiveVolume({
@@ -41,10 +57,11 @@ int? resolveNextIndexAfterCompletion(SlotState slot) {
   };
 }
 
-/// 统一管理 3 个固定槽位的播放状态、队列调度、字幕/倍速/截图、事件订阅与多路音频混音
+/// 统一管理多路固定槽位的播放状态、队列调度、字幕/倍速/截图、事件订阅与多路音频混音
 class SlotsNotifier extends Notifier<List<SlotState>> {
   final Map<int, List<StreamSubscription<dynamic>>> _subscriptions = {};
   final Map<int, int> _openGeneration = {};
+  final List<int> _playingLruOrder = [];
   Timer? _sessionSaveTimer;
   bool _initialized = false;
 
@@ -456,6 +473,7 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
   /// 关闭并清空某个窗口的视频源（同时使进行中的异步解析失效，防止旧流反写）
   Future<void> clearSlot(int slotId) async {
     _bumpGeneration(slotId);
+    _playingLruOrder.remove(slotId);
     final instance = _pool.getSlotOrNull(slotId);
     if (instance != null) {
       await instance.player.stop();
@@ -575,6 +593,7 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
             clearError: playing,
           ),
         );
+        _onSlotPlayingChanged(slotId, playing);
         _syncWakelock();
       }),
       player.stream.buffering.listen((buffering) {
@@ -637,6 +656,28 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
     await playIndex(slotId, nextIndex);
   }
 
+  void _onSlotPlayingChanged(int slotId, bool playing) {
+    _playingLruOrder.remove(slotId);
+    if (!playing) return;
+    _playingLruOrder.add(slotId);
+
+    if (!PlatformActionsService.isMobile) return;
+    final maxConcurrent = ref.read(settingsProvider).maxConcurrentMobilePlayers;
+    if (maxConcurrent <= 0) return;
+
+    final activeSlotId = ref.read(layoutProvider).activeSlotId;
+    while (_playingLruOrder.length > maxConcurrent) {
+      final victim = findSlotToPauseForConcurrencyLimit(
+        playingOrder: _playingLruOrder,
+        activeSlotId: activeSlotId,
+        maxConcurrent: maxConcurrent,
+      );
+      if (victim == null) break;
+      _playingLruOrder.remove(victim);
+      unawaited(pause(victim));
+    }
+  }
+
   void _syncWakelock() {
     if (kIsWeb || Platform.environment.containsKey('FLUTTER_TEST')) return;
     final anyPlaying = state.any((s) => s.isPlaying);
@@ -684,7 +725,7 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
 
   Directory _resolveScreenshotDirectory() {
     // 移动端（iOS/Android）沙盒不允许直接写 HOME/Pictures，统一落盘到合法临时目录
-    if (!kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
+    if (PlatformActionsService.isDesktop) {
       final home = Platform.environment['USERPROFILE'] ??
           Platform.environment['HOME'];
       if (home != null && home.isNotEmpty) {

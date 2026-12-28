@@ -2,13 +2,13 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:desktop_drop/desktop_drop.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../../core/models/media_item.dart';
 import '../../core/models/slot_state.dart';
+import '../../core/services/platform_actions_service.dart';
 import '../../providers/layout_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/slot_providers.dart';
@@ -34,8 +34,10 @@ class _VideoPaneState extends ConsumerState<VideoPane> {
   bool _isFileDraggingOver = false;
   bool _touchOverlayVisible = true;
   Timer? _autoHideTimer;
+  double _dragAccumulatedDx = 0;
+  int? _seekGestureDeltaSeconds;
 
-  bool get _isTouchDevice => !kIsWeb && (Platform.isIOS || Platform.isAndroid);
+  bool get _isTouchDevice => PlatformActionsService.isMobile;
 
   @override
   void dispose() {
@@ -151,6 +153,40 @@ class _VideoPaneState extends ConsumerState<VideoPane> {
               ref.read(slotsProvider.notifier).playOrPause(widget.slotId);
             }
           },
+          onHorizontalDragStart: (_isTouchDevice && slot.hasMedia)
+              ? (_) {
+                  _dragAccumulatedDx = 0;
+                  setState(() => _seekGestureDeltaSeconds = 0);
+                }
+              : null,
+          onHorizontalDragUpdate: (_isTouchDevice && slot.hasMedia)
+              ? (details) {
+                  _dragAccumulatedDx += details.delta.dx;
+                  final secs = (_dragAccumulatedDx / 6.0).round().clamp(-300, 300);
+                  if (secs != _seekGestureDeltaSeconds) {
+                    setState(() => _seekGestureDeltaSeconds = secs);
+                  }
+                }
+              : null,
+          onHorizontalDragEnd: (_isTouchDevice && slot.hasMedia)
+              ? (_) {
+                  final delta = _seekGestureDeltaSeconds;
+                  _dragAccumulatedDx = 0;
+                  setState(() => _seekGestureDeltaSeconds = null);
+                  if (delta != null && delta != 0) {
+                    ref.read(slotsProvider.notifier).seekRelative(
+                          widget.slotId,
+                          Duration(seconds: delta),
+                        );
+                  }
+                }
+              : null,
+          onHorizontalDragCancel: (_isTouchDevice && slot.hasMedia)
+              ? () {
+                  _dragAccumulatedDx = 0;
+                  setState(() => _seekGestureDeltaSeconds = null);
+                }
+              : null,
           child: Container(
             decoration: BoxDecoration(
               color: const Color(0xFF0E131D),
@@ -188,6 +224,47 @@ class _VideoPaneState extends ConsumerState<VideoPane> {
                   ),
                 ] else
                   _buildEmptyState(slot: slot, isActive: isActive),
+                if (_seekGestureDeltaSeconds != null)
+                  IgnorePointer(
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xCC0D1117),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: const Color(0xFF3B82F6)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              _seekGestureDeltaSeconds! >= 0
+                                  ? Icons.fast_forward_rounded
+                                  : Icons.fast_rewind_rounded,
+                              size: 18,
+                              color: Colors.white,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              _seekGestureDeltaSeconds == 0
+                                  ? '滑动调节进度'
+                                  : (_seekGestureDeltaSeconds! > 0
+                                      ? '+${_seekGestureDeltaSeconds}s'
+                                      : '${_seekGestureDeltaSeconds}s'),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 if (isSwapHovering)
                   IgnorePointer(
                     child: Container(
@@ -220,8 +297,7 @@ class _VideoPaneState extends ConsumerState<VideoPane> {
       },
     );
 
-    final enableDesktopDrop = !kIsWeb &&
-        (Platform.isWindows || Platform.isMacOS || Platform.isLinux) &&
+    final enableDesktopDrop = PlatformActionsService.isDesktop &&
         !Platform.environment.containsKey('FLUTTER_TEST');
 
     if (!enableDesktopDrop) {

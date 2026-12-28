@@ -134,6 +134,12 @@ class SettingsNotifier extends Notifier<AppSettings> {
         : state.copyWith(downloadDirectory: trimmed);
     await _storage.saveSettings(state);
   }
+
+  Future<void> setMaxConcurrentMobilePlayers(int limit) async {
+    final normalized = limit == 0 ? 0 : limit.clamp(2, 6);
+    state = state.copyWith(maxConcurrentMobilePlayers: normalized);
+    await _storage.saveSettings(state);
+  }
 }
 
 final settingsProvider =

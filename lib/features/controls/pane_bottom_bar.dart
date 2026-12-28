@@ -4,6 +4,7 @@ import 'package:media_kit/media_kit.dart';
 
 import '../../core/models/media_item.dart';
 import '../../core/models/slot_state.dart';
+import '../../core/services/platform_actions_service.dart';
 import '../../providers/download_provider.dart';
 import '../../providers/layout_provider.dart';
 import '../../providers/settings_provider.dart';
@@ -313,7 +314,14 @@ class PaneBottomBar extends ConsumerWidget {
             content: Text(
               savedPath != null ? '截图已保存：$savedPath' : '当前无法截取视频帧',
             ),
-            duration: const Duration(seconds: 3),
+            action: (savedPath != null && PlatformActionsService.isDesktop)
+                ? SnackBarAction(
+                    label: '打开目录',
+                    onPressed: () =>
+                        PlatformActionsService.revealFileInFolder(savedPath),
+                  )
+                : null,
+            duration: const Duration(seconds: 4),
           ),
         );
       },

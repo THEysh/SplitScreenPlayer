@@ -10,6 +10,7 @@ import 'package:split_screen_player/core/models/layout_state.dart';
 import 'package:split_screen_player/core/models/media_item.dart';
 import 'package:split_screen_player/core/models/slot_state.dart';
 import 'package:split_screen_player/core/services/download_service.dart';
+import 'package:split_screen_player/core/services/platform_actions_service.dart';
 import 'package:split_screen_player/core/services/storage_service.dart';
 import 'package:split_screen_player/core/services/web_video_resolver.dart';
 import 'package:split_screen_player/core/utils/time_formatter.dart';
@@ -245,6 +246,49 @@ void main() {
     });
   });
 
+  group('Platform-differentiated helpers', () {
+    test('findSlotToPauseForConcurrencyLimit pauses oldest non-active slot', () {
+      expect(
+        findSlotToPauseForConcurrencyLimit(
+          playingOrder: [0, 1, 2, 3],
+          activeSlotId: 3,
+          maxConcurrent: 4,
+        ),
+        isNull,
+      );
+      expect(
+        findSlotToPauseForConcurrencyLimit(
+          playingOrder: [0, 1, 2, 3, 4],
+          activeSlotId: 0,
+          maxConcurrent: 4,
+        ),
+        1,
+      );
+      expect(
+        findSlotToPauseForConcurrencyLimit(
+          playingOrder: [2, 0, 1, 3, 4],
+          activeSlotId: 4,
+          maxConcurrent: 4,
+        ),
+        2,
+      );
+      expect(
+        findSlotToPauseForConcurrencyLimit(
+          playingOrder: [0, 1, 2, 3, 4],
+          activeSlotId: 0,
+          maxConcurrent: 0,
+        ),
+        isNull,
+      );
+    });
+
+    test('OrientationLockMode cycles auto -> landscape -> portrait -> auto', () {
+      expect(OrientationLockMode.auto.next, OrientationLockMode.landscape);
+      expect(OrientationLockMode.landscape.next, OrientationLockMode.portrait);
+      expect(OrientationLockMode.portrait.next, OrientationLockMode.auto);
+    });
+  });
+
   group('StorageService', () {
     test('persists and restores AppSettings and SavedSessionSnapshot', () async {
       final storage = StorageService();
@@ -261,6 +305,8 @@ void main() {
           defaultAudioPolicy: AudioPolicy.activeOnly,
           backgroundPolicy: BackgroundPolicy.keepPlaying,
           rememberLastSession: true,
+          downloadDirectory: r'D:\Downloads\SplitScreen',
+          maxConcurrentMobilePlayers: 3,
           favoriteSources: [fav],
         ),
       );
@@ -269,6 +315,8 @@ void main() {
       expect(loaded.defaultLayout, SplitLayoutType.masterDetail);
       expect(loaded.defaultAudioPolicy, AudioPolicy.activeOnly);
       expect(loaded.backgroundPolicy, BackgroundPolicy.keepPlaying);
+      expect(loaded.downloadDirectory, r'D:\Downloads\SplitScreen');
+      expect(loaded.maxConcurrentMobilePlayers, 3);
       expect(loaded.favoriteSources, [fav]);
 
       await storage.saveSession(

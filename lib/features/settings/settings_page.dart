@@ -92,6 +92,30 @@ class SettingsPage extends ConsumerWidget {
                       ],
                     ),
                   ),
+                  const Divider(height: 1),
+                  ListTile(
+                    title: const Text('移动端最大并发播放路数'),
+                    subtitle: const Text('iOS / Android 多窗播放超限时自动暂停最早非激活窗口，防止硬解爆内存'),
+                    trailing: DropdownButton<int>(
+                      isDense: true,
+                      style: const TextStyle(fontSize: 13, color: Colors.white),
+                      value: settings.maxConcurrentMobilePlayers,
+                      underline: const SizedBox.shrink(),
+                      onChanged: (value) {
+                        if (value != null) {
+                          notifier.setMaxConcurrentMobilePlayers(value);
+                        }
+                      },
+                      items: const [
+                        DropdownMenuItem(value: 2, child: Text('2 路')),
+                        DropdownMenuItem(value: 3, child: Text('3 路')),
+                        DropdownMenuItem(value: 4, child: Text('4 路（推荐）')),
+                        DropdownMenuItem(value: 5, child: Text('5 路')),
+                        DropdownMenuItem(value: 6, child: Text('6 路')),
+                        DropdownMenuItem(value: 0, child: Text('不限制')),
+                      ],
+                    ),
+                  ),
               const Divider(height: 1),
               SwitchListTile(
                 title: const Text('记住上次的布局与播放源'),
