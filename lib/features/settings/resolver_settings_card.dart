@@ -30,7 +30,7 @@ class _ResolverSettingsCardState extends ConsumerState<ResolverSettingsCard> {
     }
   }
 
-  Future<void> _detectYtDlp() async {
+  Future<void> _detectYtDlp({bool showFeedback = false}) async {
     if (!mounted) return;
     setState(() => _checkingYtDlp = true);
     final customPath = ref.read(settingsProvider).ytDlpPath;
@@ -40,6 +40,18 @@ class _ResolverSettingsCardState extends ConsumerState<ResolverSettingsCard> {
       _ytDlpVersion = version;
       _checkingYtDlp = false;
     });
+    if (showFeedback) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            version != null
+                ? '已检测到本机 yt-dlp（版本 $version）'
+                : '未检测到 yt-dlp（若刚安装请重启软件，或点「自定义路径」指定 yt-dlp.exe）',
+          ),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
   }
 
   Future<void> _editYtDlpPath() async {
@@ -127,7 +139,9 @@ class _ResolverSettingsCardState extends ConsumerState<ResolverSettingsCard> {
                       visualDensity: VisualDensity.compact,
                       textStyle: const TextStyle(fontSize: 12),
                     ),
-                    onPressed: _checkingYtDlp ? null : _detectYtDlp,
+                    onPressed: _checkingYtDlp
+                        ? null
+                        : () => _detectYtDlp(showFeedback: true),
                     icon: const Icon(Icons.refresh_rounded, size: 15),
                     label: const Text('重新检测'),
                   ),

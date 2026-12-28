@@ -10,10 +10,38 @@ class YtDlpResolver implements VideoSourceResolver {
 
   final String? executablePath;
 
-  String get _binary =>
-      (executablePath != null && executablePath!.trim().isNotEmpty)
-          ? executablePath!.trim()
-          : 'yt-dlp';
+  String get _binary => resolveBinaryPath(customPath: executablePath);
+
+  /// 解析 yt-dlp 可执行路径：优先自定义路径，其次自动探测 WinGet/Scoop/Chocolatey/Homebrew 常见安装目录，最后回退 PATH
+  static String resolveBinaryPath({String? customPath}) {
+    final trimmed = customPath?.trim();
+    if (trimmed != null && trimmed.isNotEmpty) return trimmed;
+
+    for (final candidate in _wellKnownBinaryPaths()) {
+      if (File(candidate).existsSync()) {
+        return candidate;
+      }
+    }
+    return 'yt-dlp';
+  }
+
+  static List<String> _wellKnownBinaryPaths() {
+    if (Platform.isWindows) {
+      final localAppData = Platform.environment['LOCALAPPDATA'];
+      final userProfile = Platform.environment['USERPROFILE'];
+      return [
+        if (localAppData != null && localAppData.isNotEmpty)
+          '$localAppData\\Microsoft\\WinGet\\Links\\yt-dlp.exe',
+        if (userProfile != null && userProfile.isNotEmpty)
+          '$userProfile\\scoop\\shims\\yt-dlp.exe',
+        r'C:\ProgramData\chocolatey\bin\yt-dlp.exe',
+      ];
+    }
+    if (Platform.isMacOS) {
+      return const ['/opt/homebrew/bin/yt-dlp', '/usr/local/bin/yt-dlp'];
+    }
+    return const ['/usr/local/bin/yt-dlp', '/usr/bin/yt-dlp'];
+  }
 
   @override
   String get name => 'yt-dlp';
@@ -37,10 +65,11 @@ class YtDlpResolver implements VideoSourceResolver {
       throw UnsupportedError('移动端不支持直接调用本地 yt-dlp');
     }
 
+    final bin = _binary;
     final ProcessResult result;
     try {
       result = await Process.run(
-        _binary,
+        bin,
         [
           '-J',
           '--no-playlist',
@@ -51,7 +80,7 @@ class YtDlpResolver implements VideoSourceResolver {
           'best[protocol^=http][vcodec!=none][acodec!=none]/best[vcodec!=none]/best',
           rawUrl.trim(),
         ],
-        runInShell: Platform.isWindows,
+        runInShell: Platform.isWindows && !File(bin).existsSync(),
       ).timeout(const Duration(seconds: 25));
     } on ProcessException {
       throw const FormatException(
@@ -144,14 +173,12 @@ class YtDlpResolver implements VideoSourceResolver {
   /// 检测本机是否安装 yt-dlp，返回版本号字符串；未安装返回 null
   static Future<String?> detectVersion({String? customPath}) async {
     if (!PlatformActionsService.isDesktop) return null;
-    final bin = (customPath != null && customPath.trim().isNotEmpty)
-        ? customPath.trim()
-        : 'yt-dlp';
+    final bin = resolveBinaryPath(customPath: customPath);
     try {
       final result = await Process.run(
         bin,
         ['--version'],
-        runInShell: Platform.isWindows,
+        runInShell: Platform.isWindows && !File(bin).existsSync(),
       ).timeout(const Duration(seconds: 5));
       if (result.exitCode == 0) {
         final version = (result.stdout as String? ?? '').trim();
