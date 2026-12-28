@@ -1,5 +1,6 @@
 import '../models/video_quality.dart';
 import 'cookie_store.dart';
+import 'cookie_transfer.dart';
 import 'platform_actions_service.dart';
 import 'resolvers/bilibili_live_resolver.dart';
 import 'resolvers/bilibili_resolver.dart';
@@ -58,11 +59,14 @@ class WebVideoResolver {
     String? cookieFilePath,
     CookieStore? cookies,
   }) {
-    // 桌面端 yt-dlp 未单独配 cookies 时，自动复用统一合并后的 cookies.txt
+    // 桌面端 yt-dlp 未单独配 cookies 时，自动同步合并后的统一凭证（含粘贴 Cookie 与 cookies.txt）
     final effectiveYtDlpCookies =
         (ytDlpCookies != null && ytDlpCookies.trim().isNotEmpty)
             ? ytDlpCookies
-            : cookieFilePath;
+            : (PlatformActionsService.isDesktop
+                ? (CookieTransfer.syncMergedFileForYtDlp(cookies) ??
+                    cookieFilePath)
+                : cookieFilePath);
     final fallbacks = <VideoSourceResolver>[
       if (enableYtDlp && PlatformActionsService.isDesktop)
         YtDlpResolver(

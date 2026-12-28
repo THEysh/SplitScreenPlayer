@@ -192,6 +192,27 @@ class CookieTransfer {
     return file.path;
   }
 
+  /// 将合并后的 CookieStore（含粘贴凭证与 cookies.txt）同步落盘供桌面端 yt-dlp `--cookies` 使用；
+  /// 内容未变化时不重复写盘，无有效条目时返回 null。
+  static String? syncMergedFileForYtDlp(CookieStore? store) {
+    if (store == null || store.length == 0) return null;
+    try {
+      final content = exportNetscape(store);
+      final dir = CookieStore.storageDirectory();
+      if (!dir.existsSync()) dir.createSync(recursive: true);
+      final file = File(
+        '${dir.path}${Platform.pathSeparator}yt_dlp_merged_cookies.txt',
+      );
+      if (file.existsSync() && file.readAsStringSync() == content) {
+        return file.path;
+      }
+      file.writeAsStringSync(content, flush: true);
+      return file.path;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static String _normalizeDomain(String raw) {
     var d = raw.trim().toLowerCase();
     while (d.startsWith('.')) {

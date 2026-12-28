@@ -451,6 +451,12 @@ void main() {
 
       final xRes = await verifier.verify('x.com', validStore, const AppSettings());
       expect(xRes.state, CookieVerifyState.verified);
+
+      final syncedPath = CookieTransfer.syncMergedFileForYtDlp(validStore);
+      expect(syncedPath, isNotNull);
+      final reloaded = CookieStore.fromSources(filePath: syncedPath);
+      expect(reloaded.hasCookiesFor('bilibili.com'), isTrue);
+      expect(reloaded.hasCookiesFor('x.com'), isTrue);
     });
   });
 }
