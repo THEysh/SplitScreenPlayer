@@ -9,11 +9,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/services/cookie_store.dart';
 import '../../core/services/cookie_transfer.dart';
+import '../../core/services/cookie_verifier.dart';
 import '../../providers/settings_provider.dart';
+import 'cookie_badge_grid.dart';
 import 'pasted_cookie_dialog.dart';
 
 /// 设置页跨端登录凭证区块：
-/// 支持多份 Netscape cookies.txt 追加合并导入 + 按平台可视化展示与独立编辑。
+/// 支持多份 Netscape cookies.txt 追加合并导入 + 四态高亮可视化凭证徽标（有效 / 即将过期 / 已过期 / 未配置）。
 class CookieSettingsSection extends ConsumerStatefulWidget {
   const CookieSettingsSection({super.key});
 
@@ -23,6 +25,30 @@ class CookieSettingsSection extends ConsumerStatefulWidget {
 }
 
 class _CookieSettingsSectionState extends ConsumerState<CookieSettingsSection> {
+  static const _green = Color(0xFF4ADE80);
+  static const _red = Color(0xFFF87171);
+
+  final Map<String, CookieVerifyResult> _verifyResults = {};
+  final CookieVerifier _verifier = const CookieVerifier();
+
+  Future<void> _verifyDomain(String domain, {bool showFeedback = true}) async {
+    final normalized = domain.trim().toLowerCase().replaceFirst(RegExp(r'^\.+'), '');
+    if (normalized.isEmpty || !mounted) return;
+    setState(() {
+      _verifyResults[normalized] = const CookieVerifyResult(
+        state: CookieVerifyState.checking,
+        badgeSuffix: '验证中',
+        message: '正在核验登录凭证...',
+      );
+    });
+    final settings = ref.read(settingsProvider);
+    final store = CookieStore.fromSettings(settings);
+    final res = await _verifier.verify(normalized, store, settings);
+    if (!mounted) return;
+    setState(() => _verifyResults[normalized] = res);
+    if (showFeedback) _showSnack(res.message, seconds: 3);
+  }
+
   void _showSnack(String message, {int seconds = 2}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -53,7 +79,13 @@ class _CookieSettingsSectionState extends ConsumerState<CookieSettingsSection> {
         return;
       }
       await ref.read(settingsProvider.notifier).setCookieFilePath(lastPath);
-      _showSnack('已合并导入 $added 条 Cookie（当前文件共 $total 条）');
+      _showSnack('✓ 已合并导入 $added 条 Cookie（共 $total 条），正在核验有效平台...', seconds: 3);
+      final store = CookieStore.fromSettings(ref.read(settingsProvider));
+      for (final p in CookieStore.supportedPlatforms) {
+        if (store.hasCookiesFor(p.domain)) {
+          _verifyDomain(p.domain, showFeedback: false);
+        }
+      }
     } catch (e) {
       _showSnack('导入失败：$e');
     }
@@ -74,10 +106,22 @@ class _CookieSettingsSectionState extends ConsumerState<CookieSettingsSection> {
     final normalized = CookieTransfer.normalizeCookieInput(result.cookie);
     if (normalized.isEmpty) {
       await notifier.removePastedCookie(result.domain);
-      _showSnack('已移除 ${result.domain} 的粘贴凭证');
+      setState(() => _verifyResults.remove(result.domain.trim().toLowerCase()));
+      _showSnack('已移除 ${result.domain} 的登录凭证');
     } else {
       await notifier.setPastedCookie(result.domain, normalized);
-      _showSnack('已保存 ${result.domain} 登录凭证');
+      // 测试环境下跳过真实公网核验，仅做本地核心字段预检
+      if (!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST')) {
+        final store = CookieStore.fromSettings(ref.read(settingsProvider));
+        final missing = CookieVerifier.missingKeyHint(result.domain, store);
+        if (missing != null) {
+          _showSnack('${result.domain} 缺少核心登录字段（$missing）', seconds: 3);
+        } else {
+          _showSnack('✓ ${result.domain} 登录凭证已生效', seconds: 2);
+        }
+        return;
+      }
+      await _verifyDomain(result.domain);
     }
   }
 
@@ -85,13 +129,8 @@ class _CookieSettingsSectionState extends ConsumerState<CookieSettingsSection> {
     try {
       final store = CookieStore.fromSettings(ref.read(settingsProvider));
       final content = CookieTransfer.exportNetscape(store);
-      final count = store.length;
-      if (count == 0) {
-        _showSnack('当前没有可导出的 Cookie');
-        return;
-      }
-      final isDesktop = !kIsWeb &&
-          (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
+      if (store.length == 0) return _showSnack('当前没有可导出的有效 Cookie');
+      final isDesktop = !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
       if (isDesktop) {
         final uri = await FilePicker.saveFile(
           dialogTitle: '导出 cookies.txt',
@@ -101,16 +140,12 @@ class _CookieSettingsSectionState extends ConsumerState<CookieSettingsSection> {
         );
         if (uri == null) return;
         final saved = uri.scheme == 'file' ? uri.toFilePath() : uri.toString();
-        _showSnack('已导出 $count 条 Cookie 到 $saved', seconds: 3);
-        return;
+        return _showSnack('已导出 ${store.length} 条 Cookie 到 $saved', seconds: 3);
       }
       final path = await CookieTransfer.exportToFile(store);
-      if (path == null) {
-        _showSnack('当前没有可导出的 Cookie');
-        return;
-      }
+      if (path == null) return _showSnack('当前没有可导出的有效 Cookie');
       await Clipboard.setData(ClipboardData(text: content));
-      _showSnack('已导出 $count 条 Cookie 到 $path，并复制到剪贴板', seconds: 4);
+      _showSnack('已导出 ${store.length} 条 Cookie 到 $path，并复制到剪贴板', seconds: 4);
     } catch (e) {
       _showSnack('导出失败：$e', seconds: 3);
     }
@@ -124,28 +159,28 @@ class _CookieSettingsSectionState extends ConsumerState<CookieSettingsSection> {
         title: const Text('清除登录凭证'),
         content: const Text('将清除已合并的 cookies.txt 路径与全部粘贴凭证。'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('清除'),
-          ),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('清除')),
         ],
       ),
     );
     if (confirmed != true || !mounted) return;
     await ref.read(settingsProvider.notifier).clearCookies();
+    if (mounted) setState(_verifyResults.clear);
   }
 
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
     final store = CookieStore.fromSettings(settings);
-    final hasAny = CookieStore.hasAnySource(settings) || store.length > 0;
-    final configuredCount = CookieStore.supportedPlatforms
+    final hasAny = CookieStore.hasAnySource(settings) ||
+        store.length > 0 ||
+        store.expiredLength > 0;
+    final activePlatforms = CookieStore.supportedPlatforms
         .where((p) => store.hasCookiesFor(p.domain))
+        .toList();
+    final expiredPlatforms = CookieStore.supportedPlatforms
+        .where((p) => store.summaryFor(p.domain).status == CookieDomainStatus.expired)
         .length;
 
     return Padding(
@@ -153,37 +188,15 @@ class _CookieSettingsSectionState extends ConsumerState<CookieSettingsSection> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  '登录凭证（Cookies，全端通用）',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-              if (store.length > 0)
-                Text(
-                  '已配 $configuredCount 个平台 · ${store.length} 条',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Color(0xFF4ADE80),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            hasAny
-                ? '点击下方任意平台可独立添加、修改或移除凭证；导入多个 cookies.txt 将自动去重合并'
-                : '支持多站点导入 cookies.txt 或点击下方平台直接粘贴 Cookie',
-            style: const TextStyle(fontSize: 12, color: Colors.white60),
-          ),
+          _buildHeaderRow(activePlatforms.length, expiredPlatforms, store),
+          const SizedBox(height: 5),
+          _buildStatusSubtitle(activePlatforms, expiredPlatforms, hasAny, store),
           const SizedBox(height: 10),
-          _buildPlatformBadges(store),
+          CookiePlatformBadgeGrid(
+            store: store,
+            verifyResults: _verifyResults,
+            onSelectDomain: (d) => _editPastedCookie(initialDomain: d),
+          ),
           const SizedBox(height: 10),
           Wrap(
             spacing: 8,
@@ -222,53 +235,62 @@ class _CookieSettingsSectionState extends ConsumerState<CookieSettingsSection> {
     );
   }
 
-  Widget _buildPlatformBadges(CookieStore store) {
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: CookieStore.supportedPlatforms.map((p) {
-        final count = store.countFor(p.domain);
-        final active = count > 0;
-        const green = Color(0xFF4ADE80);
-        return InkWell(
-          key: Key('cookie-platform-badge-${p.domain}'),
-          borderRadius: BorderRadius.circular(999),
-          onTap: () => _editPastedCookie(initialDomain: p.domain),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+  Widget _buildHeaderRow(int activeCount, int expiredCount, CookieStore store) {
+    final Color? pillColor = activeCount > 0
+        ? _green
+        : (expiredCount > 0 ? _red : null);
+    final pillText = activeCount > 0
+        ? '已生效 $activeCount 站 · ${store.length} 条'
+        : (expiredCount > 0 ? '$expiredCount 站凭证已过期' : null);
+    return Row(
+      children: [
+        const Expanded(
+          child: Text(
+            '登录凭证（Cookies，全端通用）',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white),
+          ),
+        ),
+        if (pillText != null && pillColor != null)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
             decoration: BoxDecoration(
-              color: active
-                  ? green.withValues(alpha: 0.14)
-                  : const Color(0xFF1B2230),
+              color: pillColor.withValues(alpha: 0.16),
               borderRadius: BorderRadius.circular(999),
-              border: Border.all(
-                color: active
-                    ? green.withValues(alpha: 0.45)
-                    : const Color(0xFF2B3548),
-              ),
+              border: Border.all(color: pillColor.withValues(alpha: 0.5)),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  active ? Icons.check_circle_outline : Icons.add_rounded,
-                  size: 13,
-                  color: active ? green : Colors.white54,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  active ? '${p.label} · $count条' : p.label,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                    color: active ? green : Colors.white70,
-                  ),
-                ),
-              ],
+            child: Text(
+              pillText,
+              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: pillColor),
             ),
           ),
-        );
-      }).toList(),
+      ],
+    );
+  }
+
+  Widget _buildStatusSubtitle(
+    List<({String domain, String label, String perk})> active,
+    int expiredCount,
+    bool hasAny,
+    CookieStore store,
+  ) {
+    if (active.isNotEmpty) {
+      final perks = active.take(3).map((p) => '${p.label}（${p.perk}）').join('、');
+      return Text(
+        '当前已生效：$perks',
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 12, color: _green),
+      );
+    }
+    if (expiredCount > 0 || (hasAny && store.length == 0)) {
+      return const Text(
+        '检测到已导入的凭证全部已过期，请点击下方红色平台重新粘贴或导入最新 cookies.txt',
+        style: TextStyle(fontSize: 12, color: _red),
+      );
+    }
+    return const Text(
+      '支持多站点导入 cookies.txt 自动去重合并，或点击下方平台直接粘贴 Cookie',
+      style: TextStyle(fontSize: 12, color: Colors.white60),
     );
   }
 

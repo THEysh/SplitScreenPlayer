@@ -146,6 +146,8 @@ class SupportedSourcesCard extends ConsumerWidget {
       ),
       (SourceProbeId.bilibiliLive, Icons.live_tv_outlined, '粘贴 live.bilibili.com/<房间号> 即可播放', '待检测', sourceBlue),
       (SourceProbeId.huyaLive, Icons.live_tv_rounded, '粘贴 huya.com/<房间号或短号> 即可播放', '待检测', sourceBlue),
+      (SourceProbeId.douyuLive, Icons.live_tv_rounded, '粘贴 douyu.com/<房间号> 即可播放（全端纯 Dart 直连）', '待检测', sourceBlue),
+      (SourceProbeId.douyinLive, Icons.sensors_rounded, '粘贴 live.douyin.com/<房间号> 即可播放（本机直连）', '待检测', sourceBlue),
       (SourceProbeId.douyin, Icons.music_note_rounded, '支持 douyin.com / v.douyin.com 及分享口令本机直连', '待检测', sourceBlue),
       (SourceProbeId.twitter, Icons.alternate_email_rounded, 'x.com / twitter.com 推文中的公开视频', '待检测', sourceBlue),
       (SourceProbeId.youtube, Icons.ondemand_video_outlined, 'youtube.com / youtu.be / Shorts（支持 yt-dlp / Cobalt 分流）', '待检测', sourceBlue),
@@ -255,7 +257,7 @@ class SupportedSourcesCard extends ConsumerWidget {
       child: Text(
         health.hasAnyResult
             ? '点击任意已检测项可查看动态测试目标与排查建议；探测结果仅保留在当前会话'
-            : '共 15 项 · 平台 9 · 引擎 2 · 基础播放 4；点击右上角「一键检测全部」实时验证',
+            : '共 17 项 · 平台 11 · 引擎 2 · 基础播放 4；点击右上角「一键检测全部」实时验证',
         style: const TextStyle(fontSize: 11, color: Colors.white38),
       ),
     );

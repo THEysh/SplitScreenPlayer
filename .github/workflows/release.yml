@@ -27,9 +27,8 @@ jobs:
             ## SplitScreenPlayer ${{ github.ref_name }}
 
             ### 主要更新
-            - **新增抖音 & TikTok 支持 + 国内外智能分流**：内置轻量 `DouyinResolver` 支持手机/电脑大陆本机直连解析无水印视频与中文分享口令自动提取；海外站（YouTube / TikTok）在移动端配置 Cobalt 时直走远程网关，国内站（B站 / 虎牙 / 抖音）始终本机直连不绕路。
-            - **重构「登录凭证（Cookies，全端通用）」**：支持多份 `cookies.txt` 追加去重合并导入，新增 8 平台可视化凭证胶囊网格（B站 / 虎牙 / X / YouTube / TikTok / 抖音 / 91porn / Pornhub），点击单平台独立编辑或移除，并贯通直播解析器与桌面端 `yt-dlp`。
-            - **优化 91porn 无 Cookie 探测 & 界面精简**：91porn 未登录时自动探测上月热门老视频（免 Cookie 直接测绿），已配 Cookie 时验证新视频登录态；移除冗余「3窗主从」布局按钮（历史配置自动平滑回退 3窗等分）及多处冗长提示文案。
+            - **新增斗鱼直播 & 抖音直播全端原生解析**：纯 Dart 实现（斗鱼 `getEncryption` + MD5 签名、抖音直播 SSR 提取，零 JS 引擎、零新增依赖），支持 Win / iOS / Android 国内本机直连不绕远程服务器，并接入设置页 13 路动态一键检测。
+            - **登录凭证四态高亮提示 + 保存自动核验**：修复导入过期 `cookies.txt` 后胶囊全灰问题，支持有效 / 即将过期 / 已过期 / 未配置四态高亮展示；保存或导入凭证后自动执行全平台核心登录字段预检（如 `SESSDATA` / `auth_token` / `CLIPSHARE`），并对 B站（回显用户名与大会员状态）与 91porn 异步联网核验真实登录态。
             - **全三端同步产物**：Windows Release ZIP / Android Release APK / iOS Unsigned IPA 同步发布，支持应用内自动检测更新。
 
             ### 平台安装说明

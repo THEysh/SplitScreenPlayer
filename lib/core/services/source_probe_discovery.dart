@@ -141,6 +141,31 @@ class SourceProbeDiscovery {
     return parseHuyaLiveRoomUrls(json);
   }
 
+  /// 动态发现当前正在开播的斗鱼直播间（公开列表 120 房实时取前 3 个）
+  Future<List<String>> discoverDouyuLiveRooms() async {
+    final json = await _getJson(
+      'https://www.douyu.com/gapi/rkc/directory/mixList/0_0/1',
+      headers: const {
+        'User-Agent': ResolverHttpHelper.defaultUserAgent,
+        'Referer': 'https://www.douyu.com/',
+      },
+    );
+    return parseDouyuLiveRoomUrls(json);
+  }
+
+  /// 动态发现当前正在开播的抖音直播间（首页动态抓 web_rid，兜底 24h 官播间）
+  Future<List<String>> discoverDouyinLiveRooms() async {
+    try {
+      final html = await _fetchHtml(
+        'https://live.douyin.com/',
+        followSystemProxy: false,
+      );
+      final found = parseDouyinLiveRoomUrls(html);
+      if (found.isNotEmpty) return [...found, 'https://live.douyin.com/80017709309'];
+    } catch (_) {}
+    return const ['https://live.douyin.com/80017709309'];
+  }
+
   /// 动态发现 Pornhub 首页在架视频链接
   Future<List<String>> discoverPornhubVideos({
     String? proxy,
@@ -214,62 +239,47 @@ class SourceProbeDiscovery {
   static List<String> parseBilibiliPopularUrls(Map<String, dynamic> json) {
     final list = (json['data'] as Map?)?['list'];
     if (list is! List) return const [];
-    final out = <String>[];
-    for (final item in list) {
-      if (item is! Map) continue;
-      final bvid = (item['bvid'] as String?)?.trim();
-      if (bvid != null && bvid.startsWith('BV')) {
-        out.add('https://www.bilibili.com/video/$bvid');
-        if (out.length >= 2) break;
-      }
-    }
-    return out;
+    return [
+      for (final item in list)
+        if (item is Map && (item['bvid'] as String?)?.trim().startsWith('BV') == true)
+          'https://www.bilibili.com/video/${(item['bvid'] as String).trim()}',
+    ].take(2).toList();
   }
 
   static List<String> parseBilibiliLiveRoomUrls(Map<String, dynamic> json) {
     final data = json['data'];
     if (data is! List) return const [];
-    final out = <String>[];
-    for (final item in data) {
-      if (item is! Map) continue;
-      final roomId = item['roomid'];
-      if (roomId != null) {
-        out.add('https://live.bilibili.com/$roomId');
-        if (out.length >= 3) break;
-      }
-    }
-    return out;
+    return [
+      for (final item in data)
+        if (item is Map && item['roomid'] != null) 'https://live.bilibili.com/${item['roomid']}',
+    ].take(3).toList();
   }
 
   static List<String> parseHuyaLiveRoomUrls(Map<String, dynamic> json) {
     final datas = (json['data'] as Map?)?['datas'];
     if (datas is! List) return const [];
-    final out = <String>[];
-    for (final item in datas) {
-      if (item is! Map) continue;
-      final room = item['profileRoom'];
-      if (room != null) {
-        out.add('https://www.huya.com/$room');
-        if (out.length >= 3) break;
-      }
-    }
-    return out;
+    return [
+      for (final item in datas)
+        if (item is Map && item['profileRoom'] != null) 'https://www.huya.com/${item['profileRoom']}',
+    ].take(3).toList();
   }
 
-  static List<String> parseViewKeyUrls(
-    String html, {
-    required String hostPrefix,
-  }) {
+  static List<String> parseDouyuLiveRoomUrls(Map<String, dynamic> json) {
+    final rl = (json['data'] as Map?)?['rl'];
+    if (rl is! List) return const [];
+    return [
+      for (final item in rl)
+        if (item is Map && item['rid'] != null) 'https://www.douyu.com/${item['rid']}',
+    ].take(3).toList();
+  }
+
+  static List<String> parseDouyinLiveRoomUrls(String html) {
+    final regex = RegExp(r'web_rid\\?":\\?"(\d{5,18})\\?"');
+    return regex.allMatches(html).map((m) => 'https://live.douyin.com/${m.group(1)!}').toSet().take(2).toList();
+  }
+
+  static List<String> parseViewKeyUrls(String html, {required String hostPrefix}) {
     final regex = RegExp(r'view_video\.php\?viewkey=([0-9a-zA-Z_-]+)');
-    final seen = <String>{};
-    final out = <String>[];
-    for (final match in regex.allMatches(html)) {
-      final vk = match.group(1)!;
-      if (seen.add(vk)) {
-        out.add('$hostPrefix$vk');
-        if (out.length >= 2) break;
-      }
-    }
-    return out;
+    return regex.allMatches(html).map((m) => '$hostPrefix${m.group(1)!}').toSet().take(2).toList();
   }
 }

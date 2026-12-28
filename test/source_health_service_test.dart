@@ -5,9 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:split_screen_player/core/models/app_settings.dart';
 import 'package:split_screen_player/core/models/source_probe_result.dart';
+import 'package:split_screen_player/core/models/video_quality.dart';
 import 'package:split_screen_player/core/services/cookie_store.dart';
 import 'package:split_screen_player/core/services/cookie_transfer.dart';
+import 'package:split_screen_player/core/services/cookie_verifier.dart';
+import 'package:split_screen_player/core/services/resolvers/douyin_live_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/douyin_resolver.dart';
+import 'package:split_screen_player/core/services/resolvers/douyu_live_resolver.dart';
 import 'package:split_screen_player/core/services/source_health_service.dart';
 import 'package:split_screen_player/core/services/source_probe_discovery.dart';
 import 'package:split_screen_player/core/services/web_video_resolver.dart';
@@ -163,6 +167,15 @@ void main() {
                 ],
               };
             }
+            if (url.contains('mixList')) {
+              return {
+                'data': {
+                  'rl': [
+                    {'rid': 9263298},
+                  ],
+                },
+              };
+            }
             return {
               'data': {
                 'datas': [
@@ -229,6 +242,15 @@ void main() {
                 ],
               };
             }
+            if (url.contains('mixList')) {
+              return {
+                'data': {
+                  'rl': [
+                    {'rid': 9263298},
+                  ],
+                },
+              };
+            }
             return {
               'data': {
                 'datas': [
@@ -275,8 +297,8 @@ void main() {
       await tester.tap(find.byKey(const Key('supported-sources-refresh-button')));
       await tester.pumpAndSettle();
 
-      // 验证汇总与状态渲染无溢出（11 项可探测：9 可用 + 2 需配置/验证）
-      expect(find.textContaining('可用 9'), findsOneWidget);
+      // 验证汇总与状态渲染无溢出（13 项可探测：11 可用 + 2 需配置/验证）
+      expect(find.textContaining('可用 11'), findsOneWidget);
       expect(find.textContaining('需配置/验证 2'), findsOneWidget);
 
       // 点击 91porn 行打开排查详情弹窗
@@ -339,6 +361,96 @@ void main() {
       calls.clear();
       await router.resolve('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
       expect(calls, ['CobaltJapan']);
+    });
+
+    test('CookieStore summaryFor detects valid, expiringSoon, expired, and extraDomains', () {
+      final now = DateTime.utc(2026, 12, 28, 12, 0);
+      final expFuture = now.add(const Duration(days: 30)).millisecondsSinceEpoch ~/ 1000;
+      final expSoon = now.add(const Duration(days: 2)).millisecondsSinceEpoch ~/ 1000;
+      final expPast = now.subtract(const Duration(days: 5)).millisecondsSinceEpoch ~/ 1000;
+      final netscape = [
+        '.bilibili.com\tTRUE\t/\tTRUE\t$expFuture\tSESSDATA\tok1',
+        '.douyu.com\tTRUE\t/\tTRUE\t$expSoon\tdyu_did\tsoon1',
+        '.91porn.com\tTRUE\t/\tFALSE\t$expPast\tCLIPSHARE\told1',
+        '.custom.example.org\tTRUE\t/\tTRUE\t$expFuture\ttoken\txyz',
+      ].join('\n');
+
+      final store = CookieStore.fromSources(fileContent: netscape, now: now);
+      expect(store.summaryFor('bilibili.com').status, CookieDomainStatus.valid);
+      expect(store.summaryFor('douyu.com').status, CookieDomainStatus.expiringSoon);
+      expect(store.summaryFor('91porn.com').status, CookieDomainStatus.expired);
+      expect(store.summaryFor('huya.com').status, CookieDomainStatus.none);
+      expect(store.extraDomains(), ['custom.example.org']);
+    });
+
+    test('DouyinLiveResolver & DouyuLiveResolver pure parsers and MD5 signature', () {
+      const douyinHtml =
+          '<title>东方甄选 - 抖音直播</title>'
+          r'"flv_pull_url":{"FULL_HD1":"https:\/\/pull-flv-f13.douyinliving.com\/fantasy\/stream-1_uhd.flv?expire=1",'
+          r'"SD1":"https:\/\/pull-flv-f13.douyinliving.com\/fantasy\/stream-1_sd.flv?expire=1"}';
+      final parsed = DouyinLiveResolver.parseRoomHtml(
+        douyinHtml,
+        roomId: '80017709309',
+        videoQuality: VideoQualityPreference.max,
+      );
+      expect(parsed, isNotNull);
+      expect(parsed!.title, '[直播] 东方甄选');
+      expect(parsed.url, contains('stream-1_uhd.flv'));
+
+      const douyu = DouyuLiveResolver();
+      expect(douyu.extractRoomId('https://www.douyu.com/9263298?dyshid=0-abc'), '9263298');
+      expect(douyu.extractRoomId('https://www.douyu.com/topic/kpl?rid=12345'), '12345');
+      final auth = DouyuLiveResolver.computeAuthSignature(
+        roomId: '9263298',
+        key: 'testkey',
+        randStr: 'abc',
+        encTime: 2,
+        timestampSec: 1700000000,
+      );
+      expect(auth.length, 32);
+      expect(
+        SourceProbeDiscovery.parseDouyuLiveRoomUrls({
+          'data': {
+            'rl': [
+              {'rid': 9263298},
+              {'rid': 7779},
+            ],
+          },
+        }),
+        ['https://www.douyu.com/9263298', 'https://www.douyu.com/7779'],
+      );
+    });
+
+    test('CookieVerifier prechecks core keys and verifies Bilibili/91porn async', () async {
+      final missingStore = CookieStore.fromSources(
+        pasted: const {'bilibili.com': 'buvid3=only_tracking'},
+      );
+      expect(CookieVerifier.missingKeyHint('bilibili.com', missingStore), 'SESSDATA');
+
+      final validStore = CookieStore.fromSources(
+        pasted: const {
+          'bilibili.com': 'SESSDATA=ok; bili_jct=abc',
+          '91porn.com': 'CLIPSHARE=sess',
+          'x.com': 'auth_token=tok123',
+        },
+      );
+      final verifier = CookieVerifier(
+        bilibiliProbeOverride: (_) async => (loggedIn: true, vip: true, uname: '测试UP'),
+        porn91ProbeOverride: (_, _) async => false,
+      );
+
+      final missRes = await verifier.verify('bilibili.com', missingStore, const AppSettings());
+      expect(missRes.state, CookieVerifyState.missingKeyField);
+
+      final biliRes = await verifier.verify('bilibili.com', validStore, const AppSettings());
+      expect(biliRes.state, CookieVerifyState.verified);
+      expect(biliRes.badgeSuffix, '测试UP·大会员');
+
+      final p91Res = await verifier.verify('91porn.com', validStore, const AppSettings());
+      expect(p91Res.state, CookieVerifyState.invalid);
+
+      final xRes = await verifier.verify('x.com', validStore, const AppSettings());
+      expect(xRes.state, CookieVerifyState.verified);
     });
   });
 }

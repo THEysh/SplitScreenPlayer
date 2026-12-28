@@ -7,6 +7,8 @@ import 'platform_actions_service.dart';
 import 'resolvers/bilibili_live_resolver.dart';
 import 'resolvers/bilibili_resolver.dart';
 import 'resolvers/cobalt_api_resolver.dart';
+import 'resolvers/douyin_live_resolver.dart';
+import 'resolvers/douyu_live_resolver.dart';
 import 'resolvers/huya_live_resolver.dart';
 import 'resolvers/porn91_resolver.dart';
 import 'resolvers/pornhub_resolver.dart';
@@ -116,18 +118,11 @@ class SourceHealthService {
             id, s, c, sw, _discovery.discoverBilibiliVideos,
             (m) => '${c.hasCookiesFor('bilibili.com') ? '已登录态 · ' : ''}实测可播：${m.title}',
           ),
-        SourceProbeId.bilibiliLive => _probeCandidates(
-            id, s, c, sw, _discovery.discoverBilibiliLiveRooms,
-            (m) => '实时在播流可用：${m.title}',
-          ),
-        SourceProbeId.huyaLive => _probeCandidates(
-            id, s, c, sw, _discovery.discoverHuyaLiveRooms,
-            (m) => '实时在播流可用：${m.title}',
-          ),
-        SourceProbeId.twitter => _probeCandidates(
-            id, s, c, sw, () async => SourceProbeDiscovery.twitterEvergreenUrls,
-            (m) => '实测解析成功：${m.title}',
-          ),
+        SourceProbeId.bilibiliLive => _probeCandidates(id, s, c, sw, _discovery.discoverBilibiliLiveRooms, (m) => '实时在播流可用：${m.title}'),
+        SourceProbeId.huyaLive => _probeCandidates(id, s, c, sw, _discovery.discoverHuyaLiveRooms, (m) => '实时在播流可用：${m.title}'),
+        SourceProbeId.douyuLive => _probeCandidates(id, s, c, sw, _discovery.discoverDouyuLiveRooms, (m) => '实时在播流可用：${m.title}'),
+        SourceProbeId.douyinLive => _probeCandidates(id, s, c, sw, _discovery.discoverDouyinLiveRooms, (m) => '实时在播流可用：${m.title}'),
+        SourceProbeId.twitter => _probeCandidates(id, s, c, sw, () async => SourceProbeDiscovery.twitterEvergreenUrls, (m) => '实测解析成功：${m.title}'),
         SourceProbeId.pornhub => _probeCandidates(
             id, s, c, sw,
             () => _discovery.discoverPornhubVideos(
@@ -289,6 +284,8 @@ class SourceHealthService {
       SourceProbeId.bilibiliVideo => BilibiliResolver(cookies: c, videoQuality: s.videoQuality),
       SourceProbeId.bilibiliLive => BilibiliLiveResolver(cookies: c),
       SourceProbeId.huyaLive => HuyaLiveResolver(cookies: c),
+      SourceProbeId.douyuLive => DouyuLiveResolver(cookies: c, videoQuality: s.videoQuality),
+      SourceProbeId.douyinLive => DouyinLiveResolver(cookies: c, videoQuality: s.videoQuality),
       SourceProbeId.twitter => const TwitterResolver(),
       SourceProbeId.pornhub => PornhubResolver(
           proxy: s.networkProxy, followSystemProxy: s.followSystemProxy,

@@ -1013,8 +1013,10 @@ var flashvars_485493935 = {"video_title":"Test &amp; Title","mediaDefinitions":[
     expect(find.text('yt-dlp（仅桌面端）'), findsOneWidget);
     expect(find.text('IPTV / M3U 订阅'), findsOneWidget);
     expect(find.text('TikTok'), findsOneWidget);
-    expect(find.text('抖音'), findsOneWidget);
-    expect(find.textContaining('共 15 项'), findsOneWidget);
+    expect(find.text('抖音视频'), findsOneWidget);
+    expect(find.text('抖音直播'), findsOneWidget);
+    expect(find.text('斗鱼直播'), findsOneWidget);
+    expect(find.textContaining('共 17 项'), findsOneWidget);
   });
 
   group('StorageService', () {

@@ -4,7 +4,9 @@ import 'platform_actions_service.dart';
 import 'resolvers/bilibili_live_resolver.dart';
 import 'resolvers/bilibili_resolver.dart';
 import 'resolvers/cobalt_api_resolver.dart';
+import 'resolvers/douyin_live_resolver.dart';
 import 'resolvers/douyin_resolver.dart';
+import 'resolvers/douyu_live_resolver.dart';
 import 'resolvers/huya_live_resolver.dart';
 import 'resolvers/porn91_resolver.dart';
 import 'resolvers/pornhub_resolver.dart';
@@ -29,6 +31,8 @@ class WebVideoResolver {
                 BilibiliResolver(),
                 BilibiliLiveResolver(),
                 HuyaLiveResolver(),
+                DouyuLiveResolver(),
+                DouyinLiveResolver(),
                 DouyinResolver(),
                 TwitterResolver(),
                 YouTubeResolver(),
@@ -77,6 +81,8 @@ class WebVideoResolver {
     final builtins = <VideoSourceResolver>[
       BilibiliLiveResolver(cookies: cookies),
       HuyaLiveResolver(cookies: cookies),
+      DouyuLiveResolver(cookies: cookies, videoQuality: videoQuality),
+      DouyinLiveResolver(cookies: cookies, videoQuality: videoQuality),
       DouyinResolver(cookies: cookies),
       const TwitterResolver(),
       const YouTubeResolver(),
@@ -108,6 +114,7 @@ class WebVideoResolver {
     'bilibili.com',
     'b23.tv',
     'huya.com',
+    'douyu.com',
     'douyin.com',
     'iesdouyin.com',
   };
