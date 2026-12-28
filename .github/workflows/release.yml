@@ -27,10 +27,10 @@ jobs:
             ## SplitScreenPlayer ${{ github.ref_name }}
 
             ### 主要更新
-            - **跨平台 Cookie 凭证管理 & 清晰度上限**：支持粘贴 / 导入 Netscape Cookie 跨端持久化并按域安全注入各解析器；支持设置全局清晰度上限（最高 / 1080p / 720p / 480p）并联动 B站、`yt-dlp`、Cobalt 与站内解析器。
-            - **多源解析扩展与状态总览**：新增虎牙直播纯 Dart 动态重签解析（全端可用）、系统代理自动探测与站内直出解析器；设置页新增「支持的视频源」实时状态总览卡片。
-            - **6 项核心性能优化**：主动关闭槽位彻底释放 `libmpv` 与 GPU 纹理、拖拽分割条零顶栏重建、会话恢复与 IPTV 多选填窗并发起播、大型 IPTV 列表 O(1) 勾选缓存与 `yt-dlp` 自动路径探测。
-            - **版本显示与网络自适应更新（Win / iOS / Android）**：内置 GitHub 直连 ↔ 镜像源双向自动回退更新引擎，Android CI 升级 JDK 21 同步输出全三端产物。
+            - **设置页「支持视频源」一键实时检测**：覆盖全部 9 个解析器与通用引擎（B站视频 / B站直播 / 虎牙直播 / X / YouTube / Pornhub / 91porn / Cobalt / yt-dlp），采用动态在架样例发现 + 3 路并发限流 + 五态精准归类（可用耗时 / 需 Cookie / 需换节点 / 失败 / 跳过），支持单项重测、随时停止与排查详情弹窗。
+            - **YouTube 探测链路对齐真实播放**：桌面端自动沿 `内置 ↔ yt-dlp ↔ Cobalt` 降级链验证，移动端自动联动已配置的 Cobalt 远程解析网关。
+            - **Android CI 全绿修复 & 依赖升级**：升级 `file_picker` 至 `13.6.3`（移除旧版 Android v1 embedding 依赖）、`package_info_plus` 至 `10.2.2`，配合 JDK 21 同步产出完整三端安装包（Windows ZIP / Android APK / iOS Unsigned IPA）。
+            - **延续 v1.2.2 能力**：跨平台 Cookie 凭证管理、全局清晰度上限（最高 / 1080p / 720p / 480p）、虎牙直播动态重签、6 项核心性能优化与应用内「GitHub 直连 ↔ 镜像源」自适应更新。
 
             ### 平台安装说明
             - **Windows**：下载 `*-windows-x64.zip` 解压后运行 `split_screen_player.exe`。
