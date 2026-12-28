@@ -4,17 +4,17 @@ import 'grid_cell_spec.dart';
 enum SplitLayoutType {
   twoEqual,
   threeEqual,
-  masterDetail,
   customGrid;
 
   String get label => switch (this) {
         SplitLayoutType.twoEqual => '2窗分屏',
         SplitLayoutType.threeEqual => '3窗等分',
-        SplitLayoutType.masterDetail => '3窗主从',
         SplitLayoutType.customGrid => '自由网格',
       };
 
   static SplitLayoutType fromName(String? value) {
+    // 兼容历史持久化数据中的 masterDetail，平滑回退到 3窗等分
+    if (value == 'masterDetail') return SplitLayoutType.threeEqual;
     return SplitLayoutType.values.firstWhere(
       (e) => e.name == value,
       orElse: () => SplitLayoutType.twoEqual,
@@ -109,9 +109,7 @@ class LayoutState {
     }
     return switch (layoutType) {
       SplitLayoutType.twoEqual => slotOrder.take(2).toList(growable: false),
-      SplitLayoutType.threeEqual ||
-      SplitLayoutType.masterDetail =>
-        slotOrder.take(3).toList(growable: false),
+      SplitLayoutType.threeEqual => slotOrder.take(3).toList(growable: false),
       SplitLayoutType.customGrid =>
         gridCells.map((c) => c.slotId).toList(growable: false),
     };

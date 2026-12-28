@@ -146,12 +146,14 @@ class SupportedSourcesCard extends ConsumerWidget {
       ),
       (SourceProbeId.bilibiliLive, Icons.live_tv_outlined, '粘贴 live.bilibili.com/<房间号> 即可播放', '待检测', sourceBlue),
       (SourceProbeId.huyaLive, Icons.live_tv_rounded, '粘贴 huya.com/<房间号或短号> 即可播放', '待检测', sourceBlue),
+      (SourceProbeId.douyin, Icons.music_note_rounded, '支持 douyin.com / v.douyin.com 及分享口令本机直连', '待检测', sourceBlue),
       (SourceProbeId.twitter, Icons.alternate_email_rounded, 'x.com / twitter.com 推文中的公开视频', '待检测', sourceBlue),
-      (SourceProbeId.youtube, Icons.ondemand_video_outlined, 'youtube.com / youtu.be / Shorts；网络需可访问', '待检测', sourceBlue),
+      (SourceProbeId.youtube, Icons.ondemand_video_outlined, 'youtube.com / youtu.be / Shorts（支持 yt-dlp / Cobalt 分流）', '待检测', sourceBlue),
+      (SourceProbeId.tiktok, Icons.video_library_outlined, 'tiktok.com / vm.tiktok.com（桌面 yt-dlp / 移动 Cobalt）', '待检测', sourceBlue),
       (
         SourceProbeId.porn91, Icons.lock_outline_rounded,
-        has91 ? '已配置 91porn Cookie；点右侧图标可立即实测' : '需在“登录凭证”粘贴整段 91porn Cookie（Cloudflare / 登录风控）',
-        has91 ? '已配置' : '需 Cookie', has91 ? sourceBlue : sourceAmber,
+        has91 ? '已配置 91porn Cookie；新老视频均可播' : '老视频免 Cookie 可播，近期新视频需在“登录凭证”粘贴 Cookie',
+        has91 ? '已配置' : '待检测', sourceBlue,
       ),
       (
         SourceProbeId.pornhub, Icons.explicit_outlined,
@@ -253,7 +255,7 @@ class SupportedSourcesCard extends ConsumerWidget {
       child: Text(
         health.hasAnyResult
             ? '点击任意已检测项可查看动态测试目标与排查建议；探测结果仅保留在当前会话'
-            : '共 13 项 · 内置 7 · 引擎 2 · 基础播放 4；点击右上角「一键检测全部」实时验证',
+            : '共 15 项 · 平台 9 · 引擎 2 · 基础播放 4；点击右上角「一键检测全部」实时验证',
         style: const TextStyle(fontSize: 11, color: Colors.white38),
       ),
     );

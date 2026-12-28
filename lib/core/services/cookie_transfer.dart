@@ -106,6 +106,41 @@ class CookieTransfer {
     );
   }
 
+  /// 将新导入的 Netscape cookies.txt 与已有内容按 (domain, path, name) 去重合并，
+  /// 返回合并后的 Netscape 文本与总条数（支持连续导入多个站点的 cookies.txt 互不覆盖）。
+  static ({String content, int addedCount, int totalCount}) mergeNetscape(
+    String existingRaw,
+    String incomingRaw,
+  ) {
+    final merged = <String, CookieEntry>{};
+    for (final e in CookieStore.parseNetscape(existingRaw)) {
+      merged['${e.domain}|${e.path}|${e.name}'] = e;
+    }
+    final incoming = CookieStore.parseNetscape(incomingRaw);
+    for (final e in incoming) {
+      merged['${e.domain}|${e.path}|${e.name}'] = e;
+    }
+    final buffer = StringBuffer()
+      ..writeln('# Netscape HTTP Cookie File')
+      ..writeln('# Merged by SplitScreenPlayer');
+    for (final e in merged.values) {
+      final domainField = e.hostOnly ? e.domain : '.${e.domain}';
+      final includeSub = e.hostOnly ? 'FALSE' : 'TRUE';
+      final expires = e.expiresAt == null
+          ? 0
+          : e.expiresAt!.millisecondsSinceEpoch ~/ 1000;
+      buffer.writeln(
+        '$domainField\t$includeSub\t${e.path}\t'
+        '${e.secure ? 'TRUE' : 'FALSE'}\t$expires\t${e.name}\t${e.value}',
+      );
+    }
+    return (
+      content: buffer.toString(),
+      addedCount: incoming.length,
+      totalCount: merged.length,
+    );
+  }
+
   /// 导出为 Netscape cookies.txt 文本；传入 [domain] 时只导出该域名及其子域 / 父域的条目。
   static String exportNetscape(CookieStore store, {String? domain}) {
     final normalized = domain == null ? '' : _normalizeDomain(domain);

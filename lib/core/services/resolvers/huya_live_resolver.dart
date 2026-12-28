@@ -3,11 +3,14 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 
+import '../cookie_store.dart';
 import 'video_source_resolver.dart';
 
 /// 虎牙直播间纯 Dart 解析器（Win / iOS / Android 全端原生可用，内置 wsSecret 防盗链动态重签）
 class HuyaLiveResolver implements VideoSourceResolver {
-  const HuyaLiveResolver();
+  const HuyaLiveResolver({this.cookies});
+
+  final CookieStore? cookies;
 
   static final RegExp _roomRegex = RegExp(
     r'^https?://(?:(?:www|m)\.)?huya\.com/([0-9A-Za-z_-]+)(?:[/?#]|$)',
@@ -53,6 +56,13 @@ class HuyaLiveResolver implements VideoSourceResolver {
     return key != null ? '虎牙直播 · $key' : null;
   }
 
+  Map<String, String> _headersFor(String url) {
+    final cookie = cookies?.headerForUrl(url);
+    return (cookie == null || cookie.isEmpty)
+        ? _mobileHeaders
+        : {..._mobileHeaders, 'Cookie': cookie};
+  }
+
   @override
   Future<ResolvedMedia> resolve(String rawUrl) async {
     final roomKey = extractRoomKey(rawUrl);
@@ -62,9 +72,10 @@ class HuyaLiveResolver implements VideoSourceResolver {
 
     var numericRoomId = roomKey;
     if (!_numericRegex.hasMatch(roomKey)) {
+      final roomUrl = 'https://m.huya.com/$roomKey';
       final html = await ResolverHttpHelper.getText(
-        'https://m.huya.com/$roomKey',
-        headers: _mobileHeaders,
+        roomUrl,
+        headers: _headersFor(roomUrl),
       );
       final matched = _profileRoomRegex.firstMatch(html)?.group(1);
       if (matched == null) {
@@ -73,9 +84,11 @@ class HuyaLiveResolver implements VideoSourceResolver {
       numericRoomId = matched;
     }
 
+    final profileUrl =
+        'https://mp.huya.com/cache.php?m=Live&do=profileRoom&roomid=$numericRoomId';
     final json = await ResolverHttpHelper.getJson(
-      'https://mp.huya.com/cache.php?m=Live&do=profileRoom&roomid=$numericRoomId',
-      headers: _mobileHeaders,
+      profileUrl,
+      headers: _headersFor(profileUrl),
     );
     if (json['status'] != 200 || json['data'] is! Map<String, dynamic>) {
       throw FormatException('获取虎牙直播间信息失败：${json['message'] ?? json['status']}');

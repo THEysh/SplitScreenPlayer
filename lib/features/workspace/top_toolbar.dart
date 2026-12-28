@@ -250,12 +250,6 @@ class _LayoutModeBar extends StatelessWidget {
         onTap: () => onSelectStandard(SplitLayoutType.threeEqual),
       ),
       (
-        type: SplitLayoutType.masterDetail,
-        icon: Icons.dashboard_outlined,
-        label: '3窗主从',
-        onTap: () => onSelectStandard(SplitLayoutType.masterDetail),
-      ),
-      (
         type: SplitLayoutType.customGrid,
         icon: Icons.grid_on_rounded,
         label: gridLabel,

@@ -7,8 +7,10 @@ String? extractVideoUrlFromText(String? rawText) {
   if (rawText == null || rawText.trim().isEmpty) return null;
 
   final cleaned = rawText.trim().replaceAll(RegExp(r'[\r\n]+'), ' ');
-  final urlMatch = RegExp(r'https?://[^\s"“”' "'" r'<>]+', caseSensitive: false)
-      .firstMatch(cleaned);
+  final urlMatch = RegExp(
+    r'https?://[^\s"“”' "'" r'<>，。！？；：）】》]+',
+    caseSensitive: false,
+  ).firstMatch(cleaned);
   if (urlMatch == null) return null;
 
   final candidate = urlMatch.group(0)!;

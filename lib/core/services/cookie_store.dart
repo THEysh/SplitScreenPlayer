@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 import '../models/app_settings.dart';
+import 'cookie_transfer.dart';
 
 /// 单条 Cookie（来源：Netscape cookies.txt 或设置里粘贴的 Cookie 字符串）
 class CookieEntry {
@@ -56,12 +57,21 @@ class CookieStore {
 
   final List<CookieEntry> _entries;
 
-  /// 设置页快捷域名（移动端 / 桌面端通用）
-  static const List<String> quickCookieDomains = [
-    'bilibili.com',
-    '91porn.com',
-    'pornhub.com',
+  /// 设置页快捷平台与主域名（全端通用：B站 / 虎牙 / X / YouTube / TikTok / 抖音 / 91porn / Pornhub）
+  static const List<({String domain, String label})> supportedPlatforms = [
+    (domain: 'bilibili.com', label: 'B站'),
+    (domain: 'huya.com', label: '虎牙'),
+    (domain: 'x.com', label: 'X / Twitter'),
+    (domain: 'youtube.com', label: 'YouTube'),
+    (domain: 'tiktok.com', label: 'TikTok'),
+    (domain: 'douyin.com', label: '抖音'),
+    (domain: '91porn.com', label: '91porn'),
+    (domain: 'pornhub.com', label: 'Pornhub'),
   ];
+
+  /// 兼容旧常量：快捷域名列表
+  static List<String> get quickCookieDomains =>
+      supportedPlatforms.map((p) => p.domain).toList(growable: false);
 
   int get length => _entries.length;
 
@@ -215,14 +225,21 @@ class CookieStore {
     return headerFor(uri, now: now);
   }
 
-  bool hasCookiesFor(String host) {
+  bool hasCookiesFor(String host) => countFor(host) > 0;
+
+  /// 返回匹配指定域名（含其子域）的有效 Cookie 条数
+  int countFor(String host) {
     final normalized = host.toLowerCase().replaceFirst(RegExp(r'^\.'), '');
-    return _entries.any(
-      (e) => normalized == e.domain || normalized.endsWith('.${e.domain}'),
-    );
+    return _entries
+        .where(
+          (e) =>
+              normalized == e.domain ||
+              normalized.endsWith('.${e.domain}') ||
+              e.domain.endsWith('.$normalized'),
+        )
+        .length;
   }
 
-  /// 当前配置是否能被内置解析器使用（存在 cookies.txt 或粘贴了 Cookie）
   static bool hasAnySource(AppSettings settings) =>
       (settings.cookieFilePath?.trim().isNotEmpty ?? false) ||
       settings.pastedCookies.isNotEmpty ||
@@ -231,17 +248,13 @@ class CookieStore {
 
   static bool _looksLikeFilePath(String? raw) {
     final v = raw?.trim() ?? '';
-    if (v.isEmpty) return false;
-    return v.contains('/') ||
-        v.contains(r'\') ||
-        v.toLowerCase().endsWith('.txt');
+    return v.isNotEmpty &&
+        (v.contains('/') || v.contains(r'\') || v.toLowerCase().endsWith('.txt'));
   }
 
   static String? _resolveExistingFile(String? path) {
     final trimmed = path?.trim() ?? '';
-    if (trimmed.isEmpty) return null;
-    if (File(trimmed).existsSync()) return trimmed;
-    return null;
+    return (trimmed.isNotEmpty && File(trimmed).existsSync()) ? trimmed : null;
   }
 
   static String _normalizeDomain(String raw) {
@@ -252,47 +265,41 @@ class CookieStore {
     return d;
   }
 
-  static String _normalizePath(String raw) {
-    if (raw.isEmpty) return '/';
-    return raw.startsWith('/') ? raw : '/$raw';
-  }
+  static String _normalizePath(String raw) =>
+      raw.isEmpty ? '/' : (raw.startsWith('/') ? raw : '/$raw');
 
   /// 导入的 cookies.txt 持久化目录（iOS 沙盒 Documents、Android 应用 files、桌面用户目录）
   static Directory storageDirectory() {
     if (!kIsWeb && Platform.isAndroid) {
-      final base = Directory.systemTemp.parent.path;
-      return Directory('$base/files/cookies');
+      return Directory('${Directory.systemTemp.parent.path}/files/cookies');
     }
     if (!kIsWeb && Platform.isIOS) {
       final home = Platform.environment['HOME'];
-      if (home != null && home.isNotEmpty) {
-        return Directory('$home/Documents/cookies');
-      }
+      if (home != null && home.isNotEmpty) return Directory('$home/Documents/cookies');
     }
     if (!kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
-      final home =
-          Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'];
+      final home = Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'];
       if (home != null && home.isNotEmpty) {
-        return Directory(
-          '$home${Platform.pathSeparator}.split_screen_player${Platform.pathSeparator}cookies',
-        );
+        return Directory('$home${Platform.pathSeparator}.split_screen_player${Platform.pathSeparator}cookies');
       }
     }
-    return Directory(
-      '${Directory.systemTemp.path}${Platform.pathSeparator}SplitScreenPlayer${Platform.pathSeparator}cookies',
-    );
+    return Directory('${Directory.systemTemp.path}${Platform.pathSeparator}SplitScreenPlayer${Platform.pathSeparator}cookies');
   }
 
-  /// 把用户选择的 cookies.txt 复制到持久化目录，返回保存路径与解析到的条数
-  static Future<({String path, int count})> importCookieFile(
-    String sourcePath,
-  ) async {
+  /// 把用户选择的 cookies.txt 追加合并到持久化目录，支持连续导入多个站点的 cookies.txt
+  static Future<({String path, int count, int totalCount})> importCookieFile(
+    String sourcePath, {
+    bool mergeExisting = true,
+  }) async {
     final raw = await File(sourcePath).readAsString();
-    final entries = parseNetscape(raw);
     final dir = storageDirectory();
     await dir.create(recursive: true);
     final target = File('${dir.path}${Platform.pathSeparator}cookies.txt');
-    await target.writeAsString(raw, flush: true);
-    return (path: target.path, count: entries.length);
+    final existing = (mergeExisting && await target.exists())
+        ? await target.readAsString()
+        : '';
+    final merged = CookieTransfer.mergeNetscape(existing, raw);
+    if (merged.addedCount > 0) await target.writeAsString(merged.content, flush: true);
+    return (path: target.path, count: merged.addedCount, totalCount: merged.totalCount);
   }
 }

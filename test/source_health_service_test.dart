@@ -5,9 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:split_screen_player/core/models/app_settings.dart';
 import 'package:split_screen_player/core/models/source_probe_result.dart';
-import 'package:split_screen_player/core/services/resolvers/video_source_resolver.dart';
+import 'package:split_screen_player/core/services/cookie_store.dart';
+import 'package:split_screen_player/core/services/cookie_transfer.dart';
+import 'package:split_screen_player/core/services/resolvers/douyin_resolver.dart';
 import 'package:split_screen_player/core/services/source_health_service.dart';
 import 'package:split_screen_player/core/services/source_probe_discovery.dart';
+import 'package:split_screen_player/core/services/web_video_resolver.dart';
+import 'package:split_screen_player/core/utils/video_url_detector.dart';
 import 'package:split_screen_player/features/settings/supported_sources_card.dart';
 import 'package:split_screen_player/providers/source_health_provider.dart';
 
@@ -234,7 +238,7 @@ void main() {
             };
           },
           fetchHtmlOverride: (url, {proxy, followSystemProxy = true, cookies}) async =>
-              'view_video.php?viewkey=vkdemo',
+              url.contains('iesdouyin') ? 'window._ROUTER_DATA' : 'view_video.php?viewkey=vkdemo',
         ),
         resolveOverride: (id, url, settings, cookies) async {
           if (id == SourceProbeId.porn91) {
@@ -271,8 +275,8 @@ void main() {
       await tester.tap(find.byKey(const Key('supported-sources-refresh-button')));
       await tester.pumpAndSettle();
 
-      // 验证汇总与状态渲染无溢出
-      expect(find.textContaining('可用 7'), findsOneWidget);
+      // 验证汇总与状态渲染无溢出（11 项可探测：9 可用 + 2 需配置/验证）
+      expect(find.textContaining('可用 9'), findsOneWidget);
       expect(find.textContaining('需配置/验证 2'), findsOneWidget);
 
       // 点击 91porn 行打开排查详情弹窗
@@ -283,4 +287,80 @@ void main() {
       expect(find.text('重新检测'), findsOneWidget);
     });
   });
+
+  group('Multi-cookie merge, Douyin/TikTok & smart routing', () {
+    test('merges multiple Netscape cookies.txt files without overwriting', () {
+      const bili =
+          '.bilibili.com\tTRUE\t/\tTRUE\t0\tSESSDATA\tbili1\n';
+      const p91 =
+          '.91porn.com\tTRUE\t/\tFALSE\t0\tCLIPSHARE\tp91v1\n';
+      final merged = CookieTransfer.mergeNetscape(bili, p91);
+      expect(merged.addedCount, 1);
+      expect(merged.totalCount, 2);
+      final store = CookieStore.fromSources(fileContent: merged.content);
+      expect(store.countFor('bilibili.com'), 1);
+      expect(store.countFor('91porn.com'), 1);
+    });
+
+    test('parses Douyin share HTML watermark-free URL and Chinese clipboard share text', () {
+      const html = '''
+      <script>window._ROUTER_DATA = {"loaderData":{"video_(id)/page":{"videoInfoRes":{"item_list":[{"desc":"测试短视频","author":{"nickname":"创作者"},"video":{"play_addr":{"url_list":["https://aweme.snssdk.com/aweme/v1/playwm/?video_id=abc"]}}}]}}}}</script>
+      ''';
+      final parsed = DouyinResolver.parseSharePageHtml(html);
+      expect(parsed, isNotNull);
+      expect(parsed!.url, contains('/play/'));
+      expect(parsed.title, '创作者：测试短视频');
+
+      expect(
+        extractVideoUrlFromText('复制此链接，打开抖音 https://v.douyin.com/iRNBHOk/，直接观看！'),
+        'https://v.douyin.com/iRNBHOk/',
+      );
+      expect(
+        extractVideoUrlFromText('Look at https://vm.tiktok.com/ZM8abcdef/'),
+        'https://vm.tiktok.com/ZM8abcdef/',
+      );
+    });
+
+    test('WebVideoResolver routes domestic sites locally and overseas sites to engine first', () async {
+      final calls = <String>[];
+      final builtinBili = _StubResolver('BiliLocal', 'bilibili.com', calls);
+      final builtinYt = _StubResolver('YtLocal', 'youtube.com', calls);
+      final cobalt = _StubResolver('CobaltJapan', '', calls, matchAll: true);
+
+      final router = WebVideoResolver(
+        resolvers: [builtinBili, builtinYt],
+        fallbackResolvers: [cobalt],
+        preferFallback: true,
+      );
+
+      await router.resolve('https://www.bilibili.com/video/BV1test12345');
+      expect(calls, ['BiliLocal']);
+
+      calls.clear();
+      await router.resolve('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+      expect(calls, ['CobaltJapan']);
+    });
+  });
+}
+
+class _StubResolver implements VideoSourceResolver {
+  _StubResolver(this.name, this.hostNeedle, this.calls, {this.matchAll = false});
+
+  @override
+  final String name;
+  final String hostNeedle;
+  final List<String> calls;
+  final bool matchAll;
+
+  @override
+  bool canResolve(String url) => matchAll || url.contains(hostNeedle);
+
+  @override
+  String? summarize(String url) => name;
+
+  @override
+  Future<ResolvedMedia> resolve(String url) async {
+    calls.add(name);
+    return ResolvedMedia(url: url, title: name);
+  }
 }

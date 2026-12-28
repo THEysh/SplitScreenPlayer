@@ -38,6 +38,11 @@ class SourceProbeDiscovery {
     'https://www.youtube.com/watch?v=jNQXAC9IVRw',
   ];
 
+  /// TikTok 官方常青视频候选
+  static const List<String> tiktokEvergreenUrls = [
+    'https://www.tiktok.com/@tiktok/video/7106594312292453675',
+  ];
+
   /// B站热门接口失败时的常青 BV 兜底
   static const List<String> bilibiliFallbackUrls = [
     'https://www.bilibili.com/video/BV1GJ411x7h7',
@@ -57,6 +62,7 @@ class SourceProbeDiscovery {
     String? proxy,
     bool followSystemProxy = true,
     CookieStore? cookies,
+    String? userAgent,
   }) async {
     final override = fetchHtmlOverride;
     if (override != null) {
@@ -78,7 +84,7 @@ class SourceProbeDiscovery {
     }
     try {
       final req = await client.getUrl(Uri.parse(url));
-      req.headers.set('User-Agent', ResolverHttpHelper.defaultUserAgent);
+      req.headers.set('User-Agent', userAgent ?? ResolverHttpHelper.defaultUserAgent);
       req.headers.set('Accept-Language', 'zh-CN,zh;q=0.9,en;q=0.8');
       final cookieHeader = cookies?.headerForUrl(url);
       if (cookieHeader != null && cookieHeader.isNotEmpty) {
@@ -153,14 +159,19 @@ class SourceProbeDiscovery {
     );
   }
 
-  /// 动态发现 91porn 首页在架视频链接
+  /// 动态发现 91porn 在架视频链接：
+  /// 未登录时优先取「上月热门老视频」避免近期新视频登录墙误报；已配 Cookie 时优先测首页最新页。
   Future<List<String>> discoverPorn91Videos({
     String? proxy,
     bool followSystemProxy = true,
     CookieStore? cookies,
+    bool preferClassic = true,
   }) async {
+    final target = preferClassic
+        ? 'https://91porn.com/v.php?category=top&m=-1&viewtype=basic&page=1'
+        : 'https://91porn.com/index.php';
     final html = await _fetchHtml(
-      'https://91porn.com/index.php',
+      target,
       proxy: proxy,
       followSystemProxy: followSystemProxy,
       cookies: cookies,
@@ -169,6 +180,23 @@ class SourceProbeDiscovery {
       html,
       hostPrefix: 'https://91porn.com/view_video.php?viewkey=',
     );
+  }
+
+  /// 探测抖音移动分享页（iesdouyin）本机直连可达性（需移动端 UA）
+  Future<bool> isDouyinShareReachable({CookieStore? cookies}) async {
+    try {
+      final html = await _fetchHtml(
+        'https://www.iesdouyin.com/share/video/7159502929156705567/',
+        followSystemProxy: false,
+        cookies: cookies,
+        userAgent:
+            'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) '
+            'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+      );
+      return html.contains('_ROUTER_DATA') || html.contains('iesdouyin');
+    } catch (_) {
+      return false;
+    }
   }
 
   /// 探测 YouTube oEmbed 可达性，用于区分「网络被墙」与「出口 IP 触发防机器人验证」

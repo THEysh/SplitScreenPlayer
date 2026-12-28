@@ -27,10 +27,10 @@ jobs:
             ## SplitScreenPlayer ${{ github.ref_name }}
 
             ### 主要更新
-            - **设置页「支持视频源」一键实时检测**：覆盖全部 9 个解析器与通用引擎（B站视频 / B站直播 / 虎牙直播 / X / YouTube / Pornhub / 91porn / Cobalt / yt-dlp），采用动态在架样例发现 + 3 路并发限流 + 五态精准归类（可用耗时 / 需 Cookie / 需换节点 / 失败 / 跳过），支持单项重测、随时停止与排查详情弹窗。
-            - **YouTube 探测链路对齐真实播放**：桌面端自动沿 `内置 ↔ yt-dlp ↔ Cobalt` 降级链验证，移动端自动联动已配置的 Cobalt 远程解析网关。
-            - **Android CI 全绿修复 & 依赖升级**：升级 `file_picker` 至 `13.6.3`（移除旧版 Android v1 embedding 依赖）、`package_info_plus` 至 `10.2.2`，配合 JDK 21 同步产出完整三端安装包（Windows ZIP / Android APK / iOS Unsigned IPA）。
-            - **延续 v1.2.2 能力**：跨平台 Cookie 凭证管理、全局清晰度上限（最高 / 1080p / 720p / 480p）、虎牙直播动态重签、6 项核心性能优化与应用内「GitHub 直连 ↔ 镜像源」自适应更新。
+            - **新增抖音 & TikTok 支持 + 国内外智能分流**：内置轻量 `DouyinResolver` 支持手机/电脑大陆本机直连解析无水印视频与中文分享口令自动提取；海外站（YouTube / TikTok）在移动端配置 Cobalt 时直走远程网关，国内站（B站 / 虎牙 / 抖音）始终本机直连不绕路。
+            - **重构「登录凭证（Cookies，全端通用）」**：支持多份 `cookies.txt` 追加去重合并导入，新增 8 平台可视化凭证胶囊网格（B站 / 虎牙 / X / YouTube / TikTok / 抖音 / 91porn / Pornhub），点击单平台独立编辑或移除，并贯通直播解析器与桌面端 `yt-dlp`。
+            - **优化 91porn 无 Cookie 探测 & 界面精简**：91porn 未登录时自动探测上月热门老视频（免 Cookie 直接测绿），已配 Cookie 时验证新视频登录态；移除冗余「3窗主从」布局按钮（历史配置自动平滑回退 3窗等分）及多处冗长提示文案。
+            - **全三端同步产物**：Windows Release ZIP / Android Release APK / iOS Unsigned IPA 同步发布，支持应用内自动检测更新。
 
             ### 平台安装说明
             - **Windows**：下载 `*-windows-x64.zip` 解压后运行 `split_screen_player.exe`。

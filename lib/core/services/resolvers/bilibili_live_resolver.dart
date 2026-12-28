@@ -1,8 +1,11 @@
+import '../cookie_store.dart';
 import 'video_source_resolver.dart';
 
 /// B站直播间公开流解析器（支持 `live.bilibili.com/<roomId>` 短号与真实房间号）
 class BilibiliLiveResolver implements VideoSourceResolver {
-  const BilibiliLiveResolver();
+  const BilibiliLiveResolver({this.cookies});
+
+  final CookieStore? cookies;
 
   static final RegExp _roomRegex = RegExp(
     r'^https?://live\.bilibili\.com/(?:h5/|blanc/)?(\d+)',
@@ -29,6 +32,13 @@ class BilibiliLiveResolver implements VideoSourceResolver {
     return id != null ? 'B站直播 · #$id' : null;
   }
 
+  Map<String, String> _headersFor(String url) {
+    final cookie = cookies?.headerForUrl(url);
+    return (cookie == null || cookie.isEmpty)
+        ? _headers
+        : {..._headers, 'Cookie': cookie};
+  }
+
   @override
   Future<ResolvedMedia> resolve(String rawUrl) async {
     final shortId = extractRoomId(rawUrl);
@@ -37,9 +47,11 @@ class BilibiliLiveResolver implements VideoSourceResolver {
     }
 
     // 1. 获取房间基本信息（将短号转换为真实 room_id，并读取直播间标题与开播状态）
+    final infoUrl =
+        'https://api.live.bilibili.com/room/v1/Room/get_info?room_id=$shortId';
     final infoJson = await ResolverHttpHelper.getJson(
-      'https://api.live.bilibili.com/room/v1/Room/get_info?room_id=$shortId',
-      headers: _headers,
+      infoUrl,
+      headers: _headersFor(infoUrl),
     );
     if (infoJson['code'] != 0 || infoJson['data'] is! Map<String, dynamic>) {
       throw FormatException(
@@ -56,19 +68,22 @@ class BilibiliLiveResolver implements VideoSourceResolver {
     }
 
     // 2. 拉取公开 HLS/FLV 播放地址（优先 HLS 兼容 iOS/Android/桌面）
+    final playUrl =
+        'https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo'
+        '?room_id=$realRoomId&protocol=0,1&format=0,1,2&codec=0,1&qn=10000&platform=h5&ptype=8';
     final playJson = await ResolverHttpHelper.getJson(
-      'https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo'
-      '?room_id=$realRoomId&protocol=0,1&format=0,1,2&codec=0,1&qn=10000&platform=h5&ptype=8',
-      headers: _headers,
+      playUrl,
+      headers: _headersFor(playUrl),
     );
 
     final streamUrl = _extractBestLiveUrl(playJson);
     if (streamUrl == null || streamUrl.isEmpty) {
       // 回退 v1 playUrl 接口
+      final v1UrlReq = 'https://api.live.bilibili.com/room/v1/Room/playUrl'
+          '?cid=$realRoomId&qn=10000&platform=h5';
       final v1Json = await ResolverHttpHelper.getJson(
-        'https://api.live.bilibili.com/room/v1/Room/playUrl'
-        '?cid=$realRoomId&qn=10000&platform=h5',
-        headers: _headers,
+        v1UrlReq,
+        headers: _headersFor(v1UrlReq),
       );
       final v1Url = _extractV1Url(v1Json);
       if (v1Url == null || v1Url.isEmpty) {

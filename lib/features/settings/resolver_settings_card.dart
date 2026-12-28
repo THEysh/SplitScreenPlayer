@@ -174,7 +174,7 @@ class _ResolverSettingsCardState extends ConsumerState<ResolverSettingsCard> {
                 _checkingYtDlp
                     ? '正在检测本机 yt-dlp...'
                     : (_ytDlpVersion != null
-                        ? '已就绪：yt-dlp $_ytDlpVersion（覆盖斗鱼 / 虎牙 / Twitch / 抖音 / 小红书等上千站）'
+                        ? '已就绪：yt-dlp $_ytDlpVersion'
                         : '未检测到 yt-dlp（命令行执行 winget install yt-dlp 后点检测即可启用）'),
                 style: TextStyle(
                   fontSize: 12,

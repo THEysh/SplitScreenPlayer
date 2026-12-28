@@ -6,7 +6,7 @@ import '../../core/models/layout_state.dart';
 import '../../providers/layout_provider.dart';
 import 'video_pane.dart';
 
-/// 分屏布局容器：支持 2窗分屏 / 3窗等分 / 3窗主从、拖拽分割条调比例、单独全屏
+/// 分屏布局容器：支持 2窗分屏 / 3窗等分 / 自由网格、拖拽分割条调比例、单独全屏
 class SplitLayoutView extends ConsumerWidget {
   const SplitLayoutView({super.key});
 
@@ -61,16 +61,6 @@ class SplitLayoutView extends ConsumerWidget {
             SplitLayoutType.threeEqual => _buildThreeEqual(
                 order: order,
                 isLandscape: isLandscape,
-              ),
-            SplitLayoutType.masterDetail => _buildMasterDetail(
-                order: order,
-                isLandscape: isLandscape,
-                constraints: constraints,
-                primaryRatio: layout.primarySplitRatio,
-                secondaryRatio: layout.secondarySplitRatio,
-                onPrimaryRatioChanged: notifier.updatePrimaryRatio,
-                onSecondaryRatioChanged: notifier.updateSecondaryRatio,
-                onReset: notifier.resetSplitRatios,
               ),
             SplitLayoutType.customGrid => _buildCustomGrid(
                 rows: layout.gridRows,
@@ -157,95 +147,6 @@ class SplitLayoutView extends ConsumerWidget {
       ),
     ];
     return isLandscape ? Row(children: children) : Column(children: children);
-  }
-
-  Widget _buildMasterDetail({
-    required List<int> order,
-    required bool isLandscape,
-    required BoxConstraints constraints,
-    required double primaryRatio,
-    required double secondaryRatio,
-    required ValueChanged<double> onPrimaryRatioChanged,
-    required ValueChanged<double> onSecondaryRatioChanged,
-    required VoidCallback onReset,
-  }) {
-    final primaryExtent =
-        (isLandscape ? constraints.maxWidth : constraints.maxHeight) -
-            _handleThickness;
-    final secondaryExtent =
-        (isLandscape ? constraints.maxHeight : constraints.maxWidth) -
-            _handleThickness;
-    final safePrimary = primaryExtent > 100 ? primaryExtent : 100.0;
-    final safeSecondary = secondaryExtent > 100 ? secondaryExtent : 100.0;
-
-    final primaryFlex = (primaryRatio * 1000).round().clamp(200, 800);
-    final sideFlex = 1000 - primaryFlex;
-    final secondaryFirstFlex = (secondaryRatio * 1000).round().clamp(200, 800);
-    final secondarySecondFlex = 1000 - secondaryFirstFlex;
-
-    final masterPane = Expanded(
-      flex: primaryFlex,
-      child: VideoPane(
-        key: ValueKey('video_pane_${order[0]}'),
-        slotId: order[0],
-      ),
-    );
-
-    final secondaryChildren = [
-      Expanded(
-        flex: secondaryFirstFlex,
-        child: VideoPane(
-          key: ValueKey('video_pane_${order[1]}'),
-          slotId: order[1],
-        ),
-      ),
-      _SplitHandle(
-        axis: isLandscape ? Axis.horizontal : Axis.vertical,
-        thickness: _handleThickness,
-        onDragDelta: (delta) =>
-            onSecondaryRatioChanged(secondaryRatio + delta / safeSecondary),
-        onDoubleTap: onReset,
-      ),
-      Expanded(
-        flex: secondarySecondFlex,
-        child: VideoPane(
-          key: ValueKey('video_pane_${order[2]}'),
-          slotId: order[2],
-        ),
-      ),
-    ];
-
-    final detailGroup = Expanded(
-      flex: sideFlex,
-      child: isLandscape
-          ? Column(children: secondaryChildren)
-          : Row(children: secondaryChildren),
-    );
-
-    final mainHandle = _SplitHandle(
-      axis: isLandscape ? Axis.vertical : Axis.horizontal,
-      thickness: _handleThickness,
-      onDragDelta: (delta) =>
-          onPrimaryRatioChanged(primaryRatio + delta / safePrimary),
-      onDoubleTap: onReset,
-    );
-
-    if (isLandscape) {
-      return Row(
-        children: [
-          masterPane,
-          mainHandle,
-          detailGroup,
-        ],
-      );
-    }
-    return Column(
-      children: [
-        masterPane,
-        mainHandle,
-        detailGroup,
-      ],
-    );
   }
 
   Widget _buildCustomGrid({

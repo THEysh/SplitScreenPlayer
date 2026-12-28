@@ -40,12 +40,6 @@ class PaneTopBar extends ConsumerWidget {
 
   List<PopupMenuEntry<String>> _buildSwapMenuItems(List<int> visibleOthers) {
     return [
-      if (layout.layoutType == SplitLayoutType.masterDetail &&
-          layout.slotOrder.first != slot.slotId)
-        const PopupMenuItem(
-          value: 'master',
-          child: Text('设为主窗口（大窗）'),
-        ),
       for (final other in visibleOthers)
         PopupMenuItem(
           value: 'swap:$other',

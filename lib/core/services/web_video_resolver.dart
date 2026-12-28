@@ -1,9 +1,10 @@
-import 'platform_actions_service.dart';
-import 'cookie_store.dart';
 import '../models/video_quality.dart';
+import 'cookie_store.dart';
+import 'platform_actions_service.dart';
 import 'resolvers/bilibili_live_resolver.dart';
 import 'resolvers/bilibili_resolver.dart';
 import 'resolvers/cobalt_api_resolver.dart';
+import 'resolvers/douyin_resolver.dart';
 import 'resolvers/huya_live_resolver.dart';
 import 'resolvers/porn91_resolver.dart';
 import 'resolvers/pornhub_resolver.dart';
@@ -15,7 +16,8 @@ import 'resolvers/yt_dlp_resolver.dart';
 export 'resolvers/video_source_resolver.dart'
     show ResolvedMedia, VideoSourceResolver;
 
-/// 网页视频解析注册表：支持「专用快速解析 + 开源通用引擎（yt-dlp / Cobalt）」自动降级责任链
+/// 网页视频解析注册表：
+/// 支持「国内外自动分流 + 专用直连解析 + 开源通用引擎（yt-dlp / Cobalt）」降级责任链。
 class WebVideoResolver {
   WebVideoResolver({
     List<VideoSourceResolver>? resolvers,
@@ -27,6 +29,7 @@ class WebVideoResolver {
                 BilibiliResolver(),
                 BilibiliLiveResolver(),
                 HuyaLiveResolver(),
+                DouyinResolver(),
                 TwitterResolver(),
                 YouTubeResolver(),
                 Porn91Resolver(),
@@ -48,15 +51,21 @@ class WebVideoResolver {
     String? proxy,
     bool followSystemProxy = true,
     String? ytDlpCookies,
+    String? cookieFilePath,
     CookieStore? cookies,
   }) {
+    // 桌面端 yt-dlp 未单独配 cookies 时，自动复用统一合并后的 cookies.txt
+    final effectiveYtDlpCookies =
+        (ytDlpCookies != null && ytDlpCookies.trim().isNotEmpty)
+            ? ytDlpCookies
+            : cookieFilePath;
     final fallbacks = <VideoSourceResolver>[
       if (enableYtDlp && PlatformActionsService.isDesktop)
         YtDlpResolver(
           executablePath: ytDlpPath,
           proxy: proxy,
           followSystemProxy: followSystemProxy,
-          cookies: ytDlpCookies,
+          cookies: effectiveYtDlpCookies,
         ),
       if (cobaltApiUrl != null && cobaltApiUrl.trim().isNotEmpty)
         CobaltApiResolver(
@@ -66,8 +75,9 @@ class WebVideoResolver {
         ),
     ];
     final builtins = <VideoSourceResolver>[
-      const BilibiliLiveResolver(),
-      const HuyaLiveResolver(),
+      BilibiliLiveResolver(cookies: cookies),
+      HuyaLiveResolver(cookies: cookies),
+      DouyinResolver(cookies: cookies),
       const TwitterResolver(),
       const YouTubeResolver(),
       BilibiliResolver(cookies: cookies, videoQuality: videoQuality),
@@ -94,9 +104,40 @@ class WebVideoResolver {
   final List<VideoSourceResolver> _fallbackResolvers;
   final bool preferFallback;
 
-  Iterable<VideoSourceResolver> get _orderedResolvers => preferFallback
-      ? [..._fallbackResolvers, ..._resolvers]
-      : [..._resolvers, ..._fallbackResolvers];
+  static const Set<String> _domesticHosts = {
+    'bilibili.com',
+    'b23.tv',
+    'huya.com',
+    'douyin.com',
+    'iesdouyin.com',
+  };
+
+  static const Set<String> _overseasEngineFirstHosts = {
+    'youtube.com',
+    'youtu.be',
+    'tiktok.com',
+  };
+
+  static bool _matchesHostSet(String url, Set<String> domains) {
+    final host = Uri.tryParse(url.trim())?.host.toLowerCase() ?? '';
+    if (host.isEmpty) return false;
+    return domains.any((d) => host == d || host.endsWith('.$d'));
+  }
+
+  /// 国内外智能分流：
+  /// - 国内站（B站 / 虎牙 / 抖音）：始终优先走本机内置直连，不绕远程海外 Cobalt；
+  /// - 海外站（YouTube / TikTok）：配置了 yt-dlp / Cobalt 时优先走开源引擎直达；
+  /// - 其余站点：遵循用户设置的 [preferFallback]。
+  Iterable<VideoSourceResolver> _resolversForUrl(String url) {
+    if (_fallbackResolvers.isEmpty) return _resolvers;
+    if (_matchesHostSet(url, _domesticHosts)) {
+      return [..._resolvers, ..._fallbackResolvers];
+    }
+    if (_matchesHostSet(url, _overseasEngineFirstHosts) || preferFallback) {
+      return [..._fallbackResolvers, ..._resolvers];
+    }
+    return [..._resolvers, ..._fallbackResolvers];
+  }
 
   bool canResolve(String url) =>
       _resolvers.any((resolver) => resolver.canResolve(url)) ||
@@ -114,11 +155,11 @@ class WebVideoResolver {
     return null;
   }
 
-  /// 按责任链依次尝试解析；若前序解析器失败，自动降级至下一个匹配的开源引擎
+  /// 按智能分流责任链依次尝试解析；前序失败时自动降级至下一个匹配的引擎
   Future<ResolvedMedia> resolve(String rawUrl) async {
     final url = rawUrl.trim();
     final matched = [
-      for (final resolver in _orderedResolvers)
+      for (final resolver in _resolversForUrl(url))
         if (resolver.canResolve(url)) resolver,
     ];
     if (matched.isEmpty) {

@@ -917,9 +917,12 @@ var flashvars_485493935 = {"video_title":"Test &amp; Title","mediaDefinitions":[
     expect(find.text('登录凭证（Cookies，全端通用）'), findsOneWidget);
     expect(find.byKey(const Key('cookie-import-button')), findsOneWidget);
     expect(find.byKey(const Key('cookie-paste-button')), findsOneWidget);
-    expect(find.byKey(const Key('cookie-clipboard-button')), findsOneWidget);
-    expect(find.byKey(const Key('cookie-export-button')), findsOneWidget);
-    expect(find.byKey(const Key('cookie-bili-login-button')), findsOneWidget);
+    expect(find.byKey(const Key('cookie-clipboard-button')), findsNothing);
+    expect(find.byKey(const Key('cookie-bili-login-button')), findsNothing);
+    expect(find.byKey(const Key('cookie-platform-badge-bilibili.com')), findsOneWidget);
+    expect(find.byKey(const Key('cookie-platform-badge-youtube.com')), findsOneWidget);
+    expect(find.byKey(const Key('cookie-platform-badge-tiktok.com')), findsOneWidget);
+    expect(find.byKey(const Key('cookie-platform-badge-douyin.com')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('cookie-paste-button')));
     await tester.pumpAndSettle();
@@ -929,7 +932,8 @@ var flashvars_485493935 = {"video_title":"Test &amp; Title","mediaDefinitions":[
     );
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('粘贴：bilibili.com'), findsOneWidget);
+    expect(find.text('B站 · 2条'), findsOneWidget);
+    expect(find.byKey(const Key('cookie-export-button')), findsOneWidget);
     expect(find.byKey(const Key('cookie-clear-button')), findsOneWidget);
   });
 
@@ -1008,7 +1012,9 @@ var flashvars_485493935 = {"video_title":"Test &amp; Title","mediaDefinitions":[
     expect(find.text('Cobalt 远程解析'), findsOneWidget);
     expect(find.text('yt-dlp（仅桌面端）'), findsOneWidget);
     expect(find.text('IPTV / M3U 订阅'), findsOneWidget);
-    expect(find.textContaining('共 13 项'), findsOneWidget);
+    expect(find.text('TikTok'), findsOneWidget);
+    expect(find.text('抖音'), findsOneWidget);
+    expect(find.textContaining('共 15 项'), findsOneWidget);
   });
 
   group('StorageService', () {
@@ -1023,7 +1029,7 @@ var flashvars_485493935 = {"video_title":"Test &amp; Title","mediaDefinitions":[
 
       await storage.saveSettings(
         const AppSettings(
-          defaultLayout: SplitLayoutType.masterDetail,
+          defaultLayout: SplitLayoutType.threeEqual,
           defaultAudioPolicy: AudioPolicy.activeOnly,
           backgroundPolicy: BackgroundPolicy.keepPlaying,
           rememberLastSession: true,
@@ -1039,7 +1045,8 @@ var flashvars_485493935 = {"video_title":"Test &amp; Title","mediaDefinitions":[
       );
 
       final loaded = await storage.loadSettings();
-      expect(loaded.defaultLayout, SplitLayoutType.masterDetail);
+      expect(loaded.defaultLayout, SplitLayoutType.threeEqual);
+      expect(SplitLayoutType.fromName('masterDetail'), SplitLayoutType.threeEqual);
       expect(loaded.defaultAudioPolicy, AudioPolicy.activeOnly);
       expect(loaded.backgroundPolicy, BackgroundPolicy.keepPlaying);
       expect(loaded.downloadDirectory, r'D:\Downloads\SplitScreen');
@@ -1067,7 +1074,7 @@ var flashvars_485493935 = {"video_title":"Test &amp; Title","mediaDefinitions":[
 
       await storage.saveSession(
         const SavedSessionSnapshot(
-          layoutType: SplitLayoutType.masterDetail,
+          layoutType: SplitLayoutType.threeEqual,
           slotOrder: [1, 0, 2],
           twoPaneSplitRatio: 0.4,
           primarySplitRatio: 0.7,
@@ -1268,10 +1275,7 @@ var flashvars_485493935 = {"video_title":"Test &amp; Title","mediaDefinitions":[
     await tester.tap(find.text('3窗等分'));
     await tester.pumpAndSettle();
     expect(find.textContaining('窗口 3'), findsWidgets);
-
-    await tester.tap(find.text('3窗主从'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('窗口 3'), findsWidgets);
+    expect(find.text('3窗主从'), findsNothing);
 
     await tester.tap(find.byTooltip('设置与常用视频源'));
     await tester.pumpAndSettle();
@@ -1306,7 +1310,7 @@ var flashvars_485493935 = {"video_title":"Test &amp; Title","mediaDefinitions":[
       await tester.pumpAndSettle();
 
       // 切换常规布局模式验证零溢出
-      for (final label in const ['3窗等分', '3窗主从']) {
+      for (final label in const ['3窗等分', '2窗分屏']) {
         await tester.ensureVisible(find.text(label));
         await tester.tap(find.text(label));
         await tester.pumpAndSettle();

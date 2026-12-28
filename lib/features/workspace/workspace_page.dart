@@ -79,7 +79,7 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
         if (force) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('剪贴板中未检测到视频链接（支持 Jellyfin / B站 / X / MKV / MP4 / M3U8）'),
+              content: Text('剪贴板中未检测到视频链接'),
               duration: Duration(seconds: 2),
             ),
           );

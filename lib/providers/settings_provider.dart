@@ -78,6 +78,7 @@ final webVideoResolverProvider = Provider<WebVideoResolver>((ref) {
     proxy: cfg.networkProxy,
     followSystemProxy: cfg.followSystemProxy,
     ytDlpCookies: cfg.ytDlpCookies,
+    cookieFilePath: cfg.cookieFilePath,
     cookies: CookieStore.fromSources(
       filePath: cfg.cookieFilePath,
       fallbackYtDlpCookies: cfg.ytDlpCookies,

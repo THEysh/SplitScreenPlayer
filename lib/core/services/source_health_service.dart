@@ -28,7 +28,7 @@ class SourceHealthService {
     this.ytDlpDetectOverride,
     this.isDesktopOverride,
     DateTime Function()? clock,
-    this.itemTimeout = const Duration(seconds: 15),
+    this.itemTimeout = const Duration(seconds: 22),
   })  : _discovery = discovery ?? const SourceProbeDiscovery(),
         _clock = clock ?? DateTime.now;
 
@@ -80,14 +80,11 @@ class SourceHealthService {
     } on TimeoutException {
       sw.stop();
       return SourceProbeResult(
-        id: id,
-        status: SourceProbeStatus.failed,
-        badgeText: '超时',
+        id: id, status: SourceProbeStatus.failed, badgeText: '超时',
         summary: '连接超时（>${itemTimeout.inSeconds}s），请检查网络或代理设置',
         detail: '探测 ${id.label} 超过 ${itemTimeout.inSeconds} 秒未响应。',
         hint: '若目标站点需代理，请开启「自动跟随系统代理」或配置本地 HTTP 代理。',
-        latencyMs: sw.elapsedMilliseconds,
-        checkedAt: _clock(),
+        latencyMs: sw.elapsedMilliseconds, checkedAt: _clock(),
       );
     } catch (e) {
       sw.stop();
@@ -98,10 +95,10 @@ class SourceHealthService {
     }
   }
 
-  bool _hasSiteCookie(SourceProbeId id, CookieStore cookies) => switch (id) {
-        SourceProbeId.porn91 => cookies.hasCookiesFor('91porn.com'),
-        SourceProbeId.pornhub => cookies.hasCookiesFor('pornhub.com'),
-        SourceProbeId.bilibiliVideo => cookies.hasCookiesFor('bilibili.com'),
+  bool _hasSiteCookie(SourceProbeId id, CookieStore c) => switch (id) {
+        SourceProbeId.porn91 => c.hasCookiesFor('91porn.com'),
+        SourceProbeId.pornhub => c.hasCookiesFor('pornhub.com'),
+        SourceProbeId.bilibiliVideo => c.hasCookiesFor('bilibili.com'),
         _ => false,
       };
 
@@ -112,6 +109,9 @@ class SourceHealthService {
         SourceProbeId.cobalt => _probeCobalt(s, sw),
         SourceProbeId.ytDlp => _probeYtDlp(s, sw),
         SourceProbeId.youtube => _probeYouTube(s, c, sw),
+        SourceProbeId.tiktok => _probeTikTok(s, c, sw),
+        SourceProbeId.douyin => _probeDouyin(c, sw),
+        SourceProbeId.porn91 => _probePorn91(s, c, sw),
         SourceProbeId.bilibiliVideo => _probeCandidates(
             id, s, c, sw, _discovery.discoverBilibiliVideos,
             (m) => '${c.hasCookiesFor('bilibili.com') ? '已登录态 · ' : ''}实测可播：${m.title}',
@@ -131,18 +131,7 @@ class SourceHealthService {
         SourceProbeId.pornhub => _probeCandidates(
             id, s, c, sw,
             () => _discovery.discoverPornhubVideos(
-              proxy: s.networkProxy,
-              followSystemProxy: s.followSystemProxy,
-              cookies: c,
-            ),
-            (m) => '动态首页实测可播：${m.title}',
-          ),
-        SourceProbeId.porn91 => _probeCandidates(
-            id, s, c, sw,
-            () => _discovery.discoverPorn91Videos(
-              proxy: s.networkProxy,
-              followSystemProxy: s.followSystemProxy,
-              cookies: c,
+              proxy: s.networkProxy, followSystemProxy: s.followSystemProxy, cookies: c,
             ),
             (m) => '动态首页实测可播：${m.title}',
           ),
@@ -154,22 +143,16 @@ class SourceHealthService {
     String Function(ResolvedMedia) okSummary,
   ) async {
     final candidates = await loader();
-    if (candidates.isEmpty) {
-      throw const FormatException('未能从平台公开列表发现可用测试样例');
-    }
+    if (candidates.isEmpty) throw const FormatException('未能从平台公开列表发现可用测试样例');
     Object? lastError;
     for (final url in candidates) {
       try {
         final media = await _resolveUrl(id, url, s, c);
         return SourceProbeResult(
-          id: id,
-          status: SourceProbeStatus.ok,
-          badgeText: '可用',
+          id: id, status: SourceProbeStatus.ok, badgeText: '可用',
           summary: okSummary(media),
           detail: '流地址解析成功（${media.isLive ? '直播流' : '点播流'}）\n测试目标：$url',
-          resolvedTarget: url,
-          latencyMs: sw.elapsedMilliseconds,
-          checkedAt: _clock(),
+          resolvedTarget: url, latencyMs: sw.elapsedMilliseconds, checkedAt: _clock(),
         );
       } catch (e) {
         lastError = e;
@@ -178,30 +161,72 @@ class SourceHealthService {
     throw lastError ?? const FormatException('候选样例均解析失败');
   }
 
-  Future<SourceProbeResult> _probeYouTube(
-    AppSettings s, CookieStore c, Stopwatch sw,
-  ) async {
+  Future<SourceProbeResult> _probePorn91(AppSettings s, CookieStore c, Stopwatch sw) async {
+    final hasCookie = c.hasCookiesFor('91porn.com');
+    Future<List<String>> load(bool classic) => _discovery.discoverPorn91Videos(
+          proxy: s.networkProxy, followSystemProxy: s.followSystemProxy,
+          cookies: c, preferClassic: classic,
+        );
+    try {
+      return await _probeCandidates(
+        SourceProbeId.porn91, s, c, sw, () => load(!hasCookie),
+        (m) => hasCookie ? '已登录态 · 实测可播：${m.title}' : '游客可播老视频（近期新视频需配 Cookie）',
+      );
+    } catch (e) {
+      if (!hasCookie) rethrow;
+      final classic = await _probeCandidates(SourceProbeId.porn91, s, c, sw, () => load(true), (_) => '');
+      return classic.copyWith(
+        status: SourceProbeStatus.needsAttention, badgeText: 'Cookie 失效',
+        summary: '仅老视频可播，近期新视频被拦截（请更新 91porn Cookie）',
+        detail: '$e', hint: '在「登录凭证 → 91porn」粘贴最新 Cookie 后重测。',
+      );
+    }
+  }
+
+  Future<SourceProbeResult> _probeYouTube(AppSettings s, CookieStore c, Stopwatch sw) async {
     try {
       return await _probeCandidates(
         SourceProbeId.youtube, s, c, sw,
-        () async => SourceProbeDiscovery.youtubeEvergreenUrls,
-        (m) => '实测可播：${m.title}',
+        () async => SourceProbeDiscovery.youtubeEvergreenUrls, (m) => '实测可播：${m.title}',
       );
     } catch (e) {
-      if (await _discovery.isYouTubeReachable()) {
-        return SourceProbeResult(
-          id: SourceProbeId.youtube,
-          status: SourceProbeStatus.needsAttention,
-          badgeText: '需换节点',
-          summary: 'YouTube 网络可达，但当前出口 IP 触发防机器人验证',
-          detail: '$e',
-          hint: '建议切换代理节点，或配置 Cobalt 网关 / 桌面端 yt-dlp + YouTube Cookie。',
-          latencyMs: sw.elapsedMilliseconds,
-          checkedAt: _clock(),
-        );
-      }
-      rethrow;
+      if (!await _discovery.isYouTubeReachable()) rethrow;
+      return SourceProbeResult(
+        id: SourceProbeId.youtube, status: SourceProbeStatus.needsAttention,
+        badgeText: '需换节点', summary: 'YouTube 网络可达，但当前出口 IP 触发防机器人验证',
+        detail: '$e', hint: '建议配置 Cobalt 网关、切换代理节点或配置 YouTube Cookie。',
+        latencyMs: sw.elapsedMilliseconds, checkedAt: _clock(),
+      );
     }
+  }
+
+  Future<SourceProbeResult> _probeTikTok(AppSettings s, CookieStore c, Stopwatch sw) async {
+    final hasEngine = (_isDesktop && s.enableYtDlp) || (s.cobaltApiUrl?.trim().isNotEmpty ?? false);
+    if (!hasEngine && resolveOverride == null) {
+      return SourceProbeResult(
+        id: SourceProbeId.tiktok, status: SourceProbeStatus.needsAttention,
+        badgeText: '需配置引擎', summary: '移动端需配置 Cobalt 网关，桌面端需启用本机 yt-dlp',
+        hint: '在上方配置 Cobalt 远程解析网关（移动端）或启用本机 yt-dlp（桌面端）后重测。',
+        latencyMs: 0, checkedAt: _clock(),
+      );
+    }
+    return _probeCandidates(
+      SourceProbeId.tiktok, s, c, sw,
+      () async => SourceProbeDiscovery.tiktokEvergreenUrls, (m) => '实测可播：${m.title}',
+    );
+  }
+
+  Future<SourceProbeResult> _probeDouyin(CookieStore c, Stopwatch sw) async {
+    final ok = await _discovery.isDouyinShareReachable(cookies: c);
+    return SourceProbeResult(
+      id: SourceProbeId.douyin,
+      status: ok ? SourceProbeStatus.ok : SourceProbeStatus.failed,
+      badgeText: ok ? '可用' : '网络受限',
+      summary: ok ? '本机直连抖音分享页正常（支持直接复制抖音分享口令入窗）' : '无法直连抖音分享网关（请检查大陆网络环境）',
+      detail: ok ? '已直连验证 iesdouyin.com 移动分享网关（不经过远程海外服务器）' : null,
+      hint: ok ? null : '抖音建议由手机/电脑大陆本机网络直连，桌面端也可搭配 yt-dlp + 抖音 Cookie。',
+      latencyMs: sw.elapsedMilliseconds, checkedAt: _clock(),
+    );
   }
 
   Future<SourceProbeResult> _probeCobalt(AppSettings s, Stopwatch sw) async {
@@ -214,15 +239,14 @@ class SourceHealthService {
         latencyMs: sw.elapsedMilliseconds, checkedAt: _clock(),
       );
     }
-    final tester = cobaltTestOverride ??
-        (u, k) => CobaltApiResolver.testConnection(apiUrl: u, apiKey: k);
-    final res = await tester(url, s.cobaltApiKey);
+    final res = await (cobaltTestOverride ??
+        (u, k) => CobaltApiResolver.testConnection(apiUrl: u, apiKey: k))(url, s.cobaltApiKey);
     return SourceProbeResult(
       id: SourceProbeId.cobalt,
       status: res.ok ? SourceProbeStatus.ok : SourceProbeStatus.failed,
       badgeText: res.ok ? '在线' : '离线', summary: res.message,
       detail: '网关地址：$url\n响应：${res.message}',
-      hint: res.ok ? null : '请确认局域网/远程 Cobalt 服务已启动且 Api-Key 正确。',
+      hint: res.ok ? null : '请确认远程 Cobalt 服务已启动且 Api-Key 正确。',
       resolvedTarget: url, latencyMs: sw.elapsedMilliseconds, checkedAt: _clock(),
     );
   }
@@ -237,59 +261,41 @@ class SourceHealthService {
       );
     }
     final ver = await (ytDlpDetectOverride ?? YtDlpResolver.detectVersion)(customPath: s.ytDlpPath);
-    return ver == null
-        ? SourceProbeResult(
-            id: SourceProbeId.ytDlp, status: SourceProbeStatus.needsAttention,
-            badgeText: '未安装', summary: '未检测到本机 yt-dlp，安装后可解锁上千个站点兜底',
-            hint: 'Windows 可执行 winget install yt-dlp 后重新检测，或在上方指定自定义路径。',
-            latencyMs: sw.elapsedMilliseconds, checkedAt: _clock(),
-          )
-        : SourceProbeResult(
-            id: SourceProbeId.ytDlp, status: SourceProbeStatus.ok,
-            badgeText: '已就绪', summary: '版本 $ver · 覆盖斗鱼 / Twitch / 抖音 / 小红书等上千站',
-            detail: '检测到本机可执行 yt-dlp，版本：$ver',
-            latencyMs: sw.elapsedMilliseconds, checkedAt: _clock(),
-          );
+    return SourceProbeResult(
+      id: SourceProbeId.ytDlp,
+      status: ver == null ? SourceProbeStatus.needsAttention : SourceProbeStatus.ok,
+      badgeText: ver == null ? '未安装' : '已就绪',
+      summary: ver == null ? '未检测到本机 yt-dlp' : '版本 $ver',
+      detail: ver == null ? null : '检测到本机可执行 yt-dlp，版本：$ver',
+      hint: ver == null ? 'Windows 可执行 winget install yt-dlp 后重新检测，或在上方指定自定义路径。' : null,
+      latencyMs: sw.elapsedMilliseconds, checkedAt: _clock(),
+    );
   }
 
   Future<ResolvedMedia> _resolveUrl(
     SourceProbeId id, String url, AppSettings s, CookieStore c,
   ) {
     if (resolveOverride != null) return resolveOverride!(id, url, s, c);
-    if (id == SourceProbeId.youtube) {
-      // YouTube 与真实播放保持一致：按当前配置走 内置 ↔ 桌面 yt-dlp ↔ Cobalt 降级链
+    if (id == SourceProbeId.youtube || id == SourceProbeId.tiktok) {
       return WebVideoResolver.fromConfig(
         enableYtDlp: s.enableYtDlp && _isDesktop,
-        ytDlpPath: s.ytDlpPath,
-        cobaltApiUrl: s.cobaltApiUrl,
-        cobaltApiKey: s.cobaltApiKey,
-        videoQuality: s.videoQuality,
-        preferOpenSourceResolvers: s.preferOpenSourceResolvers,
-        proxy: s.networkProxy,
-        followSystemProxy: s.followSystemProxy,
-        ytDlpCookies: s.ytDlpCookies,
-        cookies: c,
+        ytDlpPath: s.ytDlpPath, cobaltApiUrl: s.cobaltApiUrl, cobaltApiKey: s.cobaltApiKey,
+        videoQuality: s.videoQuality, preferOpenSourceResolvers: s.preferOpenSourceResolvers,
+        proxy: s.networkProxy, followSystemProxy: s.followSystemProxy,
+        ytDlpCookies: s.ytDlpCookies, cookieFilePath: s.cookieFilePath, cookies: c,
       ).resolve(url);
     }
     final VideoSourceResolver resolver = switch (id) {
-      SourceProbeId.bilibiliVideo =>
-        BilibiliResolver(cookies: c, videoQuality: s.videoQuality),
-      SourceProbeId.bilibiliLive => const BilibiliLiveResolver(),
-      SourceProbeId.huyaLive => const HuyaLiveResolver(),
+      SourceProbeId.bilibiliVideo => BilibiliResolver(cookies: c, videoQuality: s.videoQuality),
+      SourceProbeId.bilibiliLive => BilibiliLiveResolver(cookies: c),
+      SourceProbeId.huyaLive => HuyaLiveResolver(cookies: c),
       SourceProbeId.twitter => const TwitterResolver(),
       SourceProbeId.pornhub => PornhubResolver(
-          proxy: s.networkProxy,
-          followSystemProxy: s.followSystemProxy,
-          cookies: c,
-          videoQuality: s.videoQuality,
+          proxy: s.networkProxy, followSystemProxy: s.followSystemProxy,
+          cookies: c, videoQuality: s.videoQuality,
         ),
-      SourceProbeId.porn91 => Porn91Resolver(
-          proxy: s.networkProxy,
-          followSystemProxy: s.followSystemProxy,
-          cookies: c,
-        ),
-      SourceProbeId.youtube || SourceProbeId.cobalt || SourceProbeId.ytDlp =>
-        throw StateError('非直调项'),
+      SourceProbeId.porn91 => Porn91Resolver(proxy: s.networkProxy, followSystemProxy: s.followSystemProxy, cookies: c),
+      _ => throw StateError('非直调项：$id'),
     };
     return resolver.resolve(url);
   }

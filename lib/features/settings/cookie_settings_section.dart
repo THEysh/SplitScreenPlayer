@@ -3,19 +3,17 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/models/app_settings.dart';
 import '../../core/services/cookie_store.dart';
 import '../../core/services/cookie_transfer.dart';
-import '../../core/services/resolvers/bilibili_resolver.dart';
 import '../../providers/settings_provider.dart';
 import 'pasted_cookie_dialog.dart';
 
-/// 设置页跨端登录凭证区块：导入 Netscape cookies.txt、粘贴 Cookie、
-/// 检测 B站登录态与清除，供内置 B站 / 91porn / Pornhub 解析器使用。
+/// 设置页跨端登录凭证区块：
+/// 支持多份 Netscape cookies.txt 追加合并导入 + 按平台可视化展示与独立编辑。
 class CookieSettingsSection extends ConsumerStatefulWidget {
   const CookieSettingsSection({super.key});
 
@@ -34,88 +32,52 @@ class _CookieSettingsSectionState extends ConsumerState<CookieSettingsSection> {
 
   Future<void> _importCookiesTxt() async {
     try {
-      final picked = await FilePicker.pickFile(type: FileType.any);
-      if (picked == null || !mounted) return;
-      final path = picked.path;
-      if (path == null || path.isEmpty) {
-        _showSnack('无法读取所选文件路径');
-        return;
+      final files = await FilePicker.pickFiles(type: FileType.any);
+      if (files.isEmpty || !mounted) return;
+      String? lastPath;
+      var added = 0;
+      var total = 0;
+      for (final file in files) {
+        final path = file.path;
+        if (path == null || path.isEmpty) continue;
+        final res = await CookieStore.importCookieFile(path);
+        if (res.count > 0) {
+          lastPath = res.path;
+          added += res.count;
+          total = res.totalCount;
+        }
       }
-      final result = await CookieStore.importCookieFile(path);
       if (!mounted) return;
-      if (result.count == 0) {
-        _showSnack('未解析到 Netscape 格式 Cookie（需要 7 列 tab 分隔的 cookies.txt）');
+      if (lastPath == null || added == 0) {
+        _showSnack('未解析到 Netscape 格式 Cookie（需 7 列 tab 分隔的 cookies.txt）');
         return;
       }
-      await ref.read(settingsProvider.notifier).setCookieFilePath(result.path);
-      _showSnack('已导入 ${result.count} 条 Cookie');
+      await ref.read(settingsProvider.notifier).setCookieFilePath(lastPath);
+      _showSnack('已合并导入 $added 条 Cookie（当前文件共 $total 条）');
     } catch (e) {
       _showSnack('导入失败：$e');
     }
   }
 
-  Future<void> _editPastedCookie() async {
+  Future<void> _editPastedCookie({String? initialDomain}) async {
     final existing =
         Map<String, String>.from(ref.read(settingsProvider).pastedCookies);
     final result = await showDialog<({String domain, String cookie})>(
       context: context,
-      builder: (_) => PastedCookieDialog(existing: existing),
+      builder: (_) => PastedCookieDialog(
+        existing: existing,
+        initialDomain: initialDomain,
+      ),
     );
     if (result == null || !mounted) return;
-    await _savePastedCookie(result);
-  }
-
-  Future<void> _savePastedCookie(
-    ({String domain, String cookie}) result,
-  ) async {
     final notifier = ref.read(settingsProvider.notifier);
-    if (result.cookie.trim().isEmpty) {
+    final normalized = CookieTransfer.normalizeCookieInput(result.cookie);
+    if (normalized.isEmpty) {
       await notifier.removePastedCookie(result.domain);
+      _showSnack('已移除 ${result.domain} 的粘贴凭证');
     } else {
-      await notifier.setPastedCookie(result.domain, result.cookie);
-    }
-    _showSnack('已保存 Cookie');
-  }
-
-  Future<void> _pasteFromClipboard() async {
-    try {
-      final data = await Clipboard.getData(Clipboard.kTextPlain);
-      final raw = data?.text ?? '';
-      if (raw.trim().isEmpty) {
-        _showSnack('剪贴板为空');
-        return;
-      }
-      final parsed = await CookieTransfer.parseClipboard(raw);
-      if (parsed == null) {
-        _showSnack(
-          '剪贴板里没有可识别的 Cookie（需为 Netscape cookies.txt 或 name=value; ... 格式）',
-          seconds: 3,
-        );
-        return;
-      }
-      if (parsed.importedPath != null) {
-        if (!mounted) return;
-        await ref
-            .read(settingsProvider.notifier)
-            .setCookieFilePath(parsed.importedPath!);
-        _showSnack('已从剪贴板导入 cookies.txt（${parsed.importedCount} 条）');
-        return;
-      }
-      final existing =
-          Map<String, String>.from(ref.read(settingsProvider).pastedCookies);
-      if (!mounted) return;
-      final result = await showDialog<({String domain, String cookie})>(
-        context: context,
-        builder: (_) => PastedCookieDialog(
-          existing: existing,
-          initialDomain: parsed.domain,
-          initialCookie: parsed.cookie,
-        ),
-      );
-      if (result == null || !mounted) return;
-      await _savePastedCookie(result);
-    } catch (e) {
-      _showSnack('读取剪贴板失败：$e', seconds: 3);
+      await notifier.setPastedCookie(result.domain, normalized);
+      _showSnack('已保存 ${result.domain} 登录凭证');
     }
   }
 
@@ -128,8 +90,7 @@ class _CookieSettingsSectionState extends ConsumerState<CookieSettingsSection> {
         _showSnack('当前没有可导出的 Cookie');
         return;
       }
-      final isDesktop =
-          !kIsWeb &&
+      final isDesktop = !kIsWeb &&
           (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
       if (isDesktop) {
         final uri = await FilePicker.saveFile(
@@ -155,35 +116,22 @@ class _CookieSettingsSectionState extends ConsumerState<CookieSettingsSection> {
     }
   }
 
-  Future<void> _verifyBilibiliLogin() async {
-    final store = CookieStore.fromSettings(ref.read(settingsProvider));
-    if (!store.hasCookiesFor('bilibili.com')) {
-      _showSnack('请先导入 cookies.txt 或粘贴 bilibili.com 的 Cookie（至少包含 SESSDATA）', seconds: 3);
-      return;
-    }
-    try {
-      final info = await BilibiliResolver.probeLogin(store);
-      _showSnack(
-        info.loggedIn
-            ? 'B站已登录：${info.uname ?? '未知用户'}${info.vip ? '（大会员）' : '（非大会员）'}'
-            : 'B站 Cookie 无效或已过期',
-        seconds: 3,
-      );
-    } catch (e) {
-      _showSnack('检测失败：$e', seconds: 3);
-    }
-  }
-
   Future<void> _clearCookies() async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF161B22),
         title: const Text('清除登录凭证'),
-        content: const Text('将清除 cookies.txt 路径与所有粘贴的 Cookie（不会删除磁盘上的 cookies.txt 文件）。'),
+        content: const Text('将清除已合并的 cookies.txt 路径与全部粘贴凭证。'),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('清除')),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('清除'),
+          ),
         ],
       ),
     );
@@ -191,67 +139,52 @@ class _CookieSettingsSectionState extends ConsumerState<CookieSettingsSection> {
     await ref.read(settingsProvider.notifier).clearCookies();
   }
 
-  String _cookieSummary(AppSettings settings) {
-    final parts = <String>[];
-    if (settings.cookieFilePath != null &&
-        settings.cookieFilePath!.trim().isNotEmpty) {
-      parts.add('cookies.txt：${settings.cookieFilePath}');
-    }
-    if (settings.pastedCookies.isNotEmpty) {
-      parts.add('粘贴：${settings.pastedCookies.keys.join('、')}');
-    }
-    return parts.isEmpty
-        ? '未配置：导入 Netscape cookies.txt 或粘贴 Cookie（至少含 B站 SESSDATA / 91porn / Pornhub 登录 Cookie），供内置解析器使用'
-        : parts.join('；');
-  }
-
-  Widget _compactButton({
-    required Key key,
-    required IconData icon,
-    required String label,
-    required VoidCallback onPressed,
-  }) {
-    return OutlinedButton.icon(
-      key: key,
-      style: OutlinedButton.styleFrom(
-        visualDensity: VisualDensity.compact,
-        textStyle: const TextStyle(fontSize: 12),
-      ),
-      onPressed: onPressed,
-      icon: Icon(icon, size: 15),
-      label: Text(label),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
+    final store = CookieStore.fromSettings(settings);
+    final hasAny = CookieStore.hasAnySource(settings) || store.length > 0;
+    final configuredCount = CookieStore.supportedPlatforms
+        .where((p) => store.hasCookiesFor(p.domain))
+        .length;
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            '登录凭证（Cookies，全端通用）',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: Colors.white,
-            ),
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  '登录凭证（Cookies，全端通用）',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+              if (store.length > 0)
+                Text(
+                  '已配 $configuredCount 个平台 · ${store.length} 条',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Color(0xFF4ADE80),
+                  ),
+                ),
+            ],
           ),
           const SizedBox(height: 4),
           Text(
-            _cookieSummary(settings),
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 12,
-              color: CookieStore.hasAnySource(settings)
-                  ? const Color(0xFF4ADE80)
-                  : Colors.white60,
-            ),
+            hasAny
+                ? '点击下方任意平台可独立添加、修改或移除凭证；导入多个 cookies.txt 将自动去重合并'
+                : '支持多站点导入 cookies.txt 或点击下方平台直接粘贴 Cookie',
+            style: const TextStyle(fontSize: 12, color: Colors.white60),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
+          _buildPlatformBadges(store),
+          const SizedBox(height: 10),
           Wrap(
             spacing: 8,
             runSpacing: 6,
@@ -269,34 +202,91 @@ class _CookieSettingsSectionState extends ConsumerState<CookieSettingsSection> {
                 label: '粘贴 Cookie',
                 onPressed: _editPastedCookie,
               ),
-              _compactButton(
-                key: const Key('cookie-clipboard-button'),
-                icon: Icons.content_paste_go_outlined,
-                label: '从剪贴板粘贴',
-                onPressed: _pasteFromClipboard,
-              ),
-              _compactButton(
-                key: const Key('cookie-export-button'),
-                icon: Icons.save_alt_outlined,
-                label: '导出 cookies.txt',
-                onPressed: _exportCookies,
-              ),
-              _compactButton(
-                key: const Key('cookie-bili-login-button'),
-                icon: Icons.verified_user_outlined,
-                label: '检测 B站登录',
-                onPressed: _verifyBilibiliLogin,
-              ),
-              if (CookieStore.hasAnySource(settings))
+              if (hasAny)
+                _compactButton(
+                  key: const Key('cookie-export-button'),
+                  icon: Icons.save_alt_outlined,
+                  label: '导出 cookies.txt',
+                  onPressed: _exportCookies,
+                ),
+              if (hasAny)
                 TextButton(
                   key: const Key('cookie-clear-button'),
                   onPressed: _clearCookies,
-                  child: const Text('清除'),
+                  child: const Text('清空全部'),
                 ),
             ],
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildPlatformBadges(CookieStore store) {
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: CookieStore.supportedPlatforms.map((p) {
+        final count = store.countFor(p.domain);
+        final active = count > 0;
+        const green = Color(0xFF4ADE80);
+        return InkWell(
+          key: Key('cookie-platform-badge-${p.domain}'),
+          borderRadius: BorderRadius.circular(999),
+          onTap: () => _editPastedCookie(initialDomain: p.domain),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: active
+                  ? green.withValues(alpha: 0.14)
+                  : const Color(0xFF1B2230),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: active
+                    ? green.withValues(alpha: 0.45)
+                    : const Color(0xFF2B3548),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  active ? Icons.check_circle_outline : Icons.add_rounded,
+                  size: 13,
+                  color: active ? green : Colors.white54,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  active ? '${p.label} · $count条' : p.label,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                    color: active ? green : Colors.white70,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _compactButton({
+    required Key key,
+    required IconData icon,
+    required String label,
+    required VoidCallback onPressed,
+  }) {
+    return OutlinedButton.icon(
+      key: key,
+      style: OutlinedButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        textStyle: const TextStyle(fontSize: 12),
+      ),
+      onPressed: onPressed,
+      icon: Icon(icon, size: 15),
+      label: Text(label),
     );
   }
 }
