@@ -86,6 +86,10 @@ class SourceHealthNotifier extends Notifier<SourceHealthState> {
     await service.probeAll(
       settings,
       isCancelled: () => token != _runToken,
+      onTargetDiscovered: (id, url) {
+        if (token != _runToken) return;
+        _updateCheckingTarget(id, url);
+      },
       onUpdate: (result) {
         if (token != _runToken) return;
         final next = Map<SourceProbeId, SourceProbeResult>.from(state.results)
@@ -122,13 +126,26 @@ class SourceHealthNotifier extends Notifier<SourceHealthState> {
       );
     state = state.copyWith(results: Map.unmodifiable(next));
 
-    final result = await service.probeOne(id, settings);
+    final result = await service.probeOne(
+      id,
+      settings,
+      onTargetDiscovered: (url) => _updateCheckingTarget(id, url),
+    );
     final updated = Map<SourceProbeId, SourceProbeResult>.from(state.results)
       ..[id] = result;
     state = state.copyWith(
       results: Map.unmodifiable(updated),
       lastCheckedAt: result.checkedAt ?? DateTime.now(),
     );
+  }
+
+  void _updateCheckingTarget(SourceProbeId id, String url) {
+    final current = state.results[id];
+    if (current == null || current.status != SourceProbeStatus.checking) return;
+    if (current.resolvedTarget == url) return;
+    final next = Map<SourceProbeId, SourceProbeResult>.from(state.results)
+      ..[id] = current.copyWith(resolvedTarget: url);
+    state = state.copyWith(results: Map.unmodifiable(next));
   }
 
   /// 停止当前正在运行的一键检测，保留已完成项，取消尚未完成项

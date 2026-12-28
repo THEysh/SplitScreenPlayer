@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/source_probe_result.dart';
@@ -43,7 +44,7 @@ class SourceGroupHeader extends StatelessWidget {
   }
 }
 
-/// 单个视频源行：图标 + 名称 + 说明 + 状态胶囊 + 可选单项重测按钮
+/// 单个视频源行：图标 + 名称 + 说明 + 可选检测链接 + 状态胶囊 + 可选单项重测按钮
 class SourceStatusRow extends StatelessWidget {
   const SourceStatusRow({
     super.key,
@@ -52,6 +53,7 @@ class SourceStatusRow extends StatelessWidget {
     required this.description,
     required this.status,
     required this.color,
+    this.targetUrl,
     this.isChecking = false,
     this.onRetest,
     this.onTap,
@@ -62,6 +64,7 @@ class SourceStatusRow extends StatelessWidget {
   final String description;
   final String status;
   final Color color;
+  final String? targetUrl;
   final bool isChecking;
   final VoidCallback? onRetest;
   final VoidCallback? onTap;
@@ -97,6 +100,13 @@ class SourceStatusRow extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 11, color: Colors.white54),
                 ),
+                if (targetUrl != null && targetUrl!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  _ProbeTargetLink(
+                    url: targetUrl!.trim(),
+                    isChecking: isChecking,
+                  ),
+                ],
               ],
             ),
           ),
@@ -129,6 +139,58 @@ class SourceStatusRow extends StatelessWidget {
     );
     if (onTap == null) return row;
     return InkWell(onTap: onTap, child: row);
+  }
+}
+
+class _ProbeTargetLink extends StatelessWidget {
+  const _ProbeTargetLink({required this.url, required this.isChecking});
+
+  final String url;
+  final bool isChecking;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: '点击复制：$url',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(4),
+        onTap: () {
+          Clipboard.setData(ClipboardData(text: url));
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              const SnackBar(
+                content: Text('已复制检测链接'),
+                duration: Duration(milliseconds: 1500),
+              ),
+            );
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 1),
+          child: Row(
+            children: [
+              Icon(
+                Icons.link_rounded,
+                size: 12,
+                color: sourceBlue.withValues(alpha: 0.78),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  isChecking ? '正在检测：$url' : url,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    color: sourceBlue.withValues(alpha: 0.82),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

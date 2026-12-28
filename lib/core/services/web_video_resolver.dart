@@ -11,6 +11,7 @@ import 'resolvers/douyu_live_resolver.dart';
 import 'resolvers/huya_live_resolver.dart';
 import 'resolvers/porn91_resolver.dart';
 import 'resolvers/pornhub_resolver.dart';
+import 'resolvers/tiktok_resolver.dart';
 import 'resolvers/twitter_resolver.dart';
 import 'resolvers/video_source_resolver.dart';
 import 'resolvers/youtube_resolver.dart';
@@ -35,6 +36,7 @@ class WebVideoResolver {
                 DouyuLiveResolver(),
                 DouyinLiveResolver(),
                 DouyinResolver(),
+                TikTokResolver(),
                 TwitterResolver(),
                 YouTubeResolver(),
                 Porn91Resolver(),
@@ -89,6 +91,11 @@ class WebVideoResolver {
       DouyuLiveResolver(cookies: cookies, videoQuality: videoQuality),
       DouyinLiveResolver(cookies: cookies, videoQuality: videoQuality),
       DouyinResolver(cookies: cookies),
+      TikTokResolver(
+        proxy: proxy,
+        followSystemProxy: followSystemProxy,
+        videoQuality: videoQuality,
+      ),
       const TwitterResolver(),
       const YouTubeResolver(),
       BilibiliResolver(cookies: cookies, videoQuality: videoQuality),
@@ -145,13 +152,13 @@ class WebVideoResolver {
     if (_matchesHostSet(url, _domesticHosts)) {
       return [..._resolvers, ..._fallbackResolvers];
     }
-    // TikTok CDN 对直连拉流校验 TLS 指纹，已配 Cobalt 时优先走 Cobalt 隧道更稳
+    // TikTok 优先走内置 TikTokResolver（100% 无水印直链，无 webapp-prime 403）；失败再降级 Cobalt / yt-dlp
     if (_matchesHostSet(url, const {'tiktok.com'})) {
       final cobaltFirst = [
         ..._fallbackResolvers.where((r) => r.name == 'Cobalt'),
         ..._fallbackResolvers.where((r) => r.name != 'Cobalt'),
       ];
-      return [...cobaltFirst, ..._resolvers];
+      return [..._resolvers, ...cobaltFirst];
     }
     if (_matchesHostSet(url, _overseasEngineFirstHosts) || preferFallback) {
       return [..._fallbackResolvers, ..._resolvers];

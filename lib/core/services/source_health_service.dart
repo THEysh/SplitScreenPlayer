@@ -50,6 +50,7 @@ class SourceHealthService {
   Future<void> probeAll(
     AppSettings settings, {
     required void Function(SourceProbeResult result) onUpdate,
+    void Function(SourceProbeId id, String url)? onTargetDiscovered,
     bool Function()? isCancelled,
     int maxConcurrency = 3,
     List<SourceProbeId> targets = SourceProbeId.values,
@@ -59,7 +60,17 @@ class SourceHealthService {
     Future<void> runWorker() async {
       while (queue.isNotEmpty) {
         if (isCancelled?.call() == true) return;
-        final result = await probeOne(queue.removeAt(0), settings);
+        final id = queue.removeAt(0);
+        final result = await probeOne(
+          id,
+          settings,
+          onTargetDiscovered: onTargetDiscovered == null
+              ? null
+              : (url) {
+                  if (isCancelled?.call() == true) return;
+                  onTargetDiscovered(id, url);
+                },
+        );
         if (isCancelled?.call() == true) return;
         onUpdate(result);
       }
@@ -68,14 +79,25 @@ class SourceHealthService {
   }
 
   /// 探测单个视频源
-  Future<SourceProbeResult> probeOne(SourceProbeId id, AppSettings settings) async {
+  Future<SourceProbeResult> probeOne(
+    SourceProbeId id,
+    AppSettings settings, {
+    void Function(String url)? onTargetDiscovered,
+  }) async {
     final sw = Stopwatch()..start();
     final cookies = CookieStore.fromSettings(settings);
+    String? lastTarget;
+    void recordTarget(String url) {
+      lastTarget = url;
+      onTargetDiscovered?.call(url);
+    }
+
     try {
-      final res =
-          await _dispatchProbe(id, settings, cookies, sw).timeout(itemTimeout);
+      final res = await _dispatchProbe(id, settings, cookies, sw, recordTarget)
+          .timeout(itemTimeout);
       sw.stop();
       return res.copyWith(
+        resolvedTarget: res.resolvedTarget ?? lastTarget,
         latencyMs: res.latencyMs ?? sw.elapsedMilliseconds,
         checkedAt: _clock(),
       );
@@ -84,8 +106,10 @@ class SourceHealthService {
       return SourceProbeResult(
         id: id, status: SourceProbeStatus.failed, badgeText: '超时',
         summary: '连接超时（>${itemTimeout.inSeconds}s），请检查网络或代理设置',
-        detail: '探测 ${id.label} 超过 ${itemTimeout.inSeconds} 秒未响应。',
+        detail: '探测 ${id.label} 超过 ${itemTimeout.inSeconds} 秒未响应。'
+            '${lastTarget != null ? '\n测试目标：$lastTarget' : ''}',
         hint: '若目标站点需代理，请开启「自动跟随系统代理」或配置本地 HTTP 代理。',
+        resolvedTarget: lastTarget,
         latencyMs: sw.elapsedMilliseconds, checkedAt: _clock(),
       );
     } catch (e) {
@@ -93,7 +117,7 @@ class SourceHealthService {
       return SourceProbeResult.fromError(
         id: id, error: e, hasSiteCookie: _hasSiteCookie(id, cookies),
         elapsedMs: sw.elapsedMilliseconds, checkedAt: _clock(),
-      );
+      ).copyWith(resolvedTarget: lastTarget);
     }
   }
 
@@ -106,25 +130,26 @@ class SourceHealthService {
 
   Future<SourceProbeResult> _dispatchProbe(
     SourceProbeId id, AppSettings s, CookieStore c, Stopwatch sw,
+    void Function(String url) onTarget,
   ) =>
       switch (id) {
-        SourceProbeId.cobalt => _probeCobalt(s, sw),
+        SourceProbeId.cobalt => _probeCobalt(s, sw, onTarget),
         SourceProbeId.ytDlp => _probeYtDlp(s, sw),
-        SourceProbeId.youtube => _probeYouTube(s, c, sw),
-        SourceProbeId.tiktok => _probeTikTok(s, c, sw),
-        SourceProbeId.douyin => _probeDouyin(c, sw),
-        SourceProbeId.porn91 => _probePorn91(s, c, sw),
+        SourceProbeId.youtube => _probeYouTube(s, c, sw, onTarget),
+        SourceProbeId.tiktok => _probeTikTok(s, c, sw, onTarget),
+        SourceProbeId.douyin => _probeDouyin(c, sw, onTarget),
+        SourceProbeId.porn91 => _probePorn91(s, c, sw, onTarget),
         SourceProbeId.bilibiliVideo => _probeCandidates(
-            id, s, c, sw, _discovery.discoverBilibiliVideos,
+            id, s, c, sw, onTarget, _discovery.discoverBilibiliVideos,
             (m) => '${c.hasCookiesFor('bilibili.com') ? '已登录态 · ' : ''}实测可播：${m.title}',
           ),
-        SourceProbeId.bilibiliLive => _probeCandidates(id, s, c, sw, _discovery.discoverBilibiliLiveRooms, (m) => '实时在播流可用：${m.title}'),
-        SourceProbeId.huyaLive => _probeCandidates(id, s, c, sw, _discovery.discoverHuyaLiveRooms, (m) => '实时在播流可用：${m.title}'),
-        SourceProbeId.douyuLive => _probeCandidates(id, s, c, sw, _discovery.discoverDouyuLiveRooms, (m) => '实时在播流可用：${m.title}'),
-        SourceProbeId.douyinLive => _probeCandidates(id, s, c, sw, _discovery.discoverDouyinLiveRooms, (m) => '实时在播流可用：${m.title}'),
-        SourceProbeId.twitter => _probeCandidates(id, s, c, sw, () async => SourceProbeDiscovery.twitterEvergreenUrls, (m) => '实测解析成功：${m.title}'),
+        SourceProbeId.bilibiliLive => _probeCandidates(id, s, c, sw, onTarget, _discovery.discoverBilibiliLiveRooms, (m) => '实时在播流可用：${m.title}'),
+        SourceProbeId.huyaLive => _probeCandidates(id, s, c, sw, onTarget, _discovery.discoverHuyaLiveRooms, (m) => '实时在播流可用：${m.title}'),
+        SourceProbeId.douyuLive => _probeCandidates(id, s, c, sw, onTarget, _discovery.discoverDouyuLiveRooms, (m) => '实时在播流可用：${m.title}'),
+        SourceProbeId.douyinLive => _probeCandidates(id, s, c, sw, onTarget, _discovery.discoverDouyinLiveRooms, (m) => '实时在播流可用：${m.title}'),
+        SourceProbeId.twitter => _probeCandidates(id, s, c, sw, onTarget, () async => SourceProbeDiscovery.twitterEvergreenUrls, (m) => '实测解析成功：${m.title}'),
         SourceProbeId.pornhub => _probeCandidates(
-            id, s, c, sw,
+            id, s, c, sw, onTarget,
             () => _discovery.discoverPornhubVideos(
               proxy: s.networkProxy, followSystemProxy: s.followSystemProxy, cookies: c,
             ),
@@ -134,6 +159,7 @@ class SourceHealthService {
 
   Future<SourceProbeResult> _probeCandidates(
     SourceProbeId id, AppSettings s, CookieStore c, Stopwatch sw,
+    void Function(String url) onTarget,
     Future<List<String>> Function() loader,
     String Function(ResolvedMedia) okSummary,
   ) async {
@@ -141,6 +167,7 @@ class SourceHealthService {
     if (candidates.isEmpty) throw const FormatException('未能从平台公开列表发现可用测试样例');
     Object? lastError;
     for (final url in candidates) {
+      onTarget(url);
       try {
         final media = await _resolveUrl(id, url, s, c);
         if (resolveOverride == null) {
@@ -163,7 +190,9 @@ class SourceHealthService {
     throw lastError ?? const FormatException('候选样例均解析失败');
   }
 
-  Future<SourceProbeResult> _probePorn91(AppSettings s, CookieStore c, Stopwatch sw) async {
+  Future<SourceProbeResult> _probePorn91(
+    AppSettings s, CookieStore c, Stopwatch sw, void Function(String) onTarget,
+  ) async {
     final hasCookie = c.hasCookiesFor('91porn.com');
     Future<List<String>> load(bool classic) => _discovery.discoverPorn91Videos(
           proxy: s.networkProxy, followSystemProxy: s.followSystemProxy,
@@ -171,12 +200,12 @@ class SourceHealthService {
         );
     try {
       return await _probeCandidates(
-        SourceProbeId.porn91, s, c, sw, () => load(!hasCookie),
+        SourceProbeId.porn91, s, c, sw, onTarget, () => load(!hasCookie),
         (m) => hasCookie ? '已登录态 · 实测可播：${m.title}' : '游客可播老视频（近期新视频需配 Cookie）',
       );
     } catch (e) {
       if (!hasCookie) rethrow;
-      final classic = await _probeCandidates(SourceProbeId.porn91, s, c, sw, () => load(true), (_) => '');
+      final classic = await _probeCandidates(SourceProbeId.porn91, s, c, sw, onTarget, () => load(true), (_) => '');
       return classic.copyWith(
         status: SourceProbeStatus.needsAttention, badgeText: 'Cookie 失效',
         summary: '仅老视频可播，近期新视频被拦截（请更新 91porn Cookie）',
@@ -185,10 +214,12 @@ class SourceHealthService {
     }
   }
 
-  Future<SourceProbeResult> _probeYouTube(AppSettings s, CookieStore c, Stopwatch sw) async {
+  Future<SourceProbeResult> _probeYouTube(
+    AppSettings s, CookieStore c, Stopwatch sw, void Function(String) onTarget,
+  ) async {
     try {
       return await _probeCandidates(
-        SourceProbeId.youtube, s, c, sw,
+        SourceProbeId.youtube, s, c, sw, onTarget,
         () async => SourceProbeDiscovery.youtubeEvergreenUrls, (m) => '实测可播：${m.title}',
       );
     } catch (e) {
@@ -202,7 +233,9 @@ class SourceHealthService {
     }
   }
 
-  Future<SourceProbeResult> _probeTikTok(AppSettings s, CookieStore c, Stopwatch sw) async {
+  Future<SourceProbeResult> _probeTikTok(
+    AppSettings s, CookieStore c, Stopwatch sw, void Function(String) onTarget,
+  ) async {
     final hasEngine = (_isDesktop && s.enableYtDlp) || (s.cobaltApiUrl?.trim().isNotEmpty ?? false);
     if (!hasEngine && resolveOverride == null) {
       return SourceProbeResult(
@@ -213,12 +246,16 @@ class SourceHealthService {
       );
     }
     return _probeCandidates(
-      SourceProbeId.tiktok, s, c, sw,
+      SourceProbeId.tiktok, s, c, sw, onTarget,
       () async => SourceProbeDiscovery.tiktokEvergreenUrls, (m) => '实测可播：${m.title}',
     );
   }
 
-  Future<SourceProbeResult> _probeDouyin(CookieStore c, Stopwatch sw) async {
+  Future<SourceProbeResult> _probeDouyin(
+    CookieStore c, Stopwatch sw, void Function(String) onTarget,
+  ) async {
+    const target = 'https://www.iesdouyin.com/';
+    onTarget(target);
     final ok = await _discovery.isDouyinShareReachable(cookies: c);
     return SourceProbeResult(
       id: SourceProbeId.douyin,
@@ -227,11 +264,14 @@ class SourceHealthService {
       summary: ok ? '本机直连抖音分享页正常（支持直接复制抖音分享口令入窗）' : '无法直连抖音分享网关（请检查大陆网络环境）',
       detail: ok ? '已直连验证 iesdouyin.com 移动分享网关（不经过远程海外服务器）' : null,
       hint: ok ? null : '抖音建议由手机/电脑大陆本机网络直连，桌面端也可搭配 yt-dlp + 抖音 Cookie。',
+      resolvedTarget: target,
       latencyMs: sw.elapsedMilliseconds, checkedAt: _clock(),
     );
   }
 
-  Future<SourceProbeResult> _probeCobalt(AppSettings s, Stopwatch sw) async {
+  Future<SourceProbeResult> _probeCobalt(
+    AppSettings s, Stopwatch sw, void Function(String) onTarget,
+  ) async {
     final url = s.cobaltApiUrl?.trim() ?? '';
     if (url.isEmpty) {
       return SourceProbeResult(
@@ -241,6 +281,7 @@ class SourceHealthService {
         latencyMs: sw.elapsedMilliseconds, checkedAt: _clock(),
       );
     }
+    onTarget(url);
     final res = await (cobaltTestOverride ??
         (u, k) => CobaltApiResolver.testConnection(apiUrl: u, apiKey: k))(url, s.cobaltApiKey);
     return SourceProbeResult(

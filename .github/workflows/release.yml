@@ -23,19 +23,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          body: |
-            ## SplitScreenPlayer ${{ github.ref_name }}
-
-            ### 主要更新
-            - **粘贴 Cookie 自动同步给桌面端 `yt-dlp`**：修复 Windows 端在「登录凭证」粘贴 YouTube / X / TikTok 等 Cookie 后未传递给 `yt-dlp --cookies` 导致触发防机器人验证的问题。
-            - **修复 TikTok 走桌面端 `yt-dlp` 403 无法播放问题**：`YtDlpResolver` 自动提取并透传 `yt-dlp` 返回的会话 `cookies` 字段（如 `tt_chain_token`）到播放器 `httpHeaders['Cookie']`，彻底根治 `Failed to recognize file format.`。
-            - **一键检测升级真实流字节验活**：对解析出的直链自动拉取前 1KB 真实视频字节验证，精准拦截 `HTTP 403` / `0 字节空响应` / `HTML 拦截页` 等“假绿”误报。
-            - **全三端同步产物**：Windows Release ZIP / Android Release APK / iOS Unsigned IPA 同步发布，支持应用内自动检测更新。
-
-            ### 平台安装说明
-            - **Windows**：下载 `*-windows-x64.zip` 解压后运行 `split_screen_player.exe`。
-            - **Android**：下载 `*-android-release.apk` 直接安装（或应用内触发系统安装器更新）。
-            - **iOS**：下载 `*-ios-unsigned.ipa` 通过 Sideloadly / AltStore / SideStore 签名安装。
 
   build-windows:
     name: Build Windows Release ZIP

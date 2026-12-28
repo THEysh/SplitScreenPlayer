@@ -164,7 +164,13 @@ class PlayerPoolService {
     if (platform is! NativePlayer) return;
     try {
       final trimmed = audioUrl?.trim() ?? '';
-      await platform.setProperty('audio-files', trimmed);
+      if (trimmed.isEmpty) {
+        // libmpv 的 audio-files 为列表属性，直接设空串会触发 "Can not open external file ."；
+        // 必须用 change-list clr 清空列表。
+        await platform.command(['change-list', 'audio-files', 'clr', '']);
+      } else {
+        await platform.setProperty('audio-files', trimmed);
+      }
     } catch (_) {}
   }
 }

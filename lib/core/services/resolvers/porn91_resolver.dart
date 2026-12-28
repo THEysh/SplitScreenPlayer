@@ -248,6 +248,21 @@ class Porn91Resolver implements VideoSourceResolver {
     );
   }
 
+  /// 过滤仅绑定浏览器 TLS 指纹/UA 的 Cloudflare Cookie（防止跨客户端触发 HTTP 403）
+  static String? stripBrowserBoundCookies(String? cookieHeader) {
+    if (cookieHeader == null || cookieHeader.trim().isEmpty) return null;
+    final kept = <String>[];
+    for (final part in cookieHeader.split(';')) {
+      final seg = part.trim();
+      if (seg.isEmpty) continue;
+      final eq = seg.indexOf('=');
+      final key = (eq > 0 ? seg.substring(0, eq) : seg).trim().toLowerCase();
+      if (key == 'cf_clearance' || key == '__cf_bm') continue;
+      kept.add(seg);
+    }
+    return kept.isEmpty ? null : kept.join('; ');
+  }
+
   Future<_HtmlResult> _get(
     HttpClient client,
     String url, {
@@ -258,7 +273,7 @@ class Porn91Resolver implements VideoSourceResolver {
         );
     request.headers.set('User-Agent', ResolverHttpHelper.defaultUserAgent);
     headers.forEach(request.headers.set);
-    final cookieHeader = cookies?.headerForUrl(url);
+    final cookieHeader = stripBrowserBoundCookies(cookies?.headerForUrl(url));
     if (cookieHeader != null &&
         cookieHeader.isNotEmpty &&
         !headers.containsKey('Cookie')) {

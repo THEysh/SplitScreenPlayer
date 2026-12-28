@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'cookie_store.dart';
+import 'resolvers/porn91_resolver.dart';
 import 'resolvers/video_source_resolver.dart';
 import 'system_proxy_service.dart';
 
@@ -86,7 +87,11 @@ class SourceProbeDiscovery {
       final req = await client.getUrl(Uri.parse(url));
       req.headers.set('User-Agent', userAgent ?? ResolverHttpHelper.defaultUserAgent);
       req.headers.set('Accept-Language', 'zh-CN,zh;q=0.9,en;q=0.8');
-      final cookieHeader = cookies?.headerForUrl(url);
+      final rawCookie = cookies?.headerForUrl(url);
+      final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
+      final cookieHeader = (host == '91porn.com' || host.endsWith('.91porn.com'))
+          ? Porn91Resolver.stripBrowserBoundCookies(rawCookie)
+          : rawCookie;
       if (cookieHeader != null && cookieHeader.isNotEmpty) {
         req.headers.set('Cookie', cookieHeader);
       }

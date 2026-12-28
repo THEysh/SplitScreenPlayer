@@ -239,6 +239,7 @@ class SupportedSourcesCard extends ConsumerWidget {
       description: probed?.summary ?? fallbackDesc,
       status: probed?.displayBadge ?? fallbackStatus,
       color: probed != null ? colorForProbeStatus(probed.status) : fallbackColor,
+      targetUrl: probed?.resolvedTarget,
       isChecking: checking,
       onRetest: () => notifier.probeOne(id),
       onTap: (probed != null && !checking)

@@ -12,6 +12,7 @@ import 'package:split_screen_player/core/services/cookie_verifier.dart';
 import 'package:split_screen_player/core/services/resolvers/douyin_live_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/douyin_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/douyu_live_resolver.dart';
+import 'package:split_screen_player/core/services/resolvers/porn91_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/yt_dlp_resolver.dart';
 import 'package:split_screen_player/core/services/source_health_service.dart';
 import 'package:split_screen_player/core/services/source_probe_discovery.dart';
@@ -205,9 +206,11 @@ void main() {
       );
 
       final seen = <SourceProbeId, SourceProbeResult>{};
+      final discoveredTargets = <SourceProbeId, String>{};
       await service.probeAll(
         const AppSettings(cobaltApiUrl: 'http://127.0.0.1:9000'),
         maxConcurrency: 3,
+        onTargetDiscovered: (id, url) => discoveredTargets[id] = url,
         onUpdate: (r) => seen[r.id] = r,
       );
 
@@ -215,6 +218,15 @@ void main() {
       expect(seen.length, SourceProbeId.values.length);
       expect(seen[SourceProbeId.pornhub]!.status, SourceProbeStatus.failed);
       expect(seen[SourceProbeId.pornhub]!.badgeText, '超时');
+      // 超时与实时探测阶段均保留目标链接，便于页面展示与排查
+      expect(
+        seen[SourceProbeId.pornhub]!.resolvedTarget,
+        contains('viewkey=vk1'),
+      );
+      expect(
+        discoveredTargets[SourceProbeId.bilibiliVideo],
+        contains('BV1ok0000001'),
+      );
       expect(seen[SourceProbeId.ytDlp]!.status, SourceProbeStatus.ok);
       expect(seen[SourceProbeId.cobalt]!.status, SourceProbeStatus.ok);
     });
@@ -297,6 +309,16 @@ void main() {
       expect(find.text('一键检测全部'), findsOneWidget);
       await tester.tap(find.byKey(const Key('supported-sources-refresh-button')));
       await tester.pumpAndSettle();
+
+      // 列表行应直接展示已检测链接（含成功与失败项）
+      expect(
+        find.text('https://www.bilibili.com/video/BV1demo12345'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('https://www.iesdouyin.com/'),
+        findsOneWidget,
+      );
 
       // 验证汇总与状态渲染无溢出（13 项可探测：11 可用 + 2 需配置/验证）
       expect(find.textContaining('可用 11'), findsOneWidget);
@@ -469,6 +491,25 @@ void main() {
         fallbackTitle: 'fallback',
       );
       expect(ytMedia.httpHeaders['Cookie'], 'tt_chain_token=abc123; msToken=xyz');
+    });
+
+    test('91porn strips browser-bound cf_clearance and treats 403 as networkError', () async {
+      final stripped = Porn91Resolver.stripBrowserBoundCookies(
+        'ga=abc; CLIPSHARE=123; USERNAME=foo; cf_clearance=long_token; __cf_bm=bm_token',
+      );
+      expect(stripped, 'ga=abc; CLIPSHARE=123; USERNAME=foo');
+      expect(Porn91Resolver.stripBrowserBoundCookies('cf_clearance=only'), isNull);
+
+      final p91Store = CookieStore.fromSources(
+        pasted: const {'91porn.com': 'CLIPSHARE=123; USERNAME=foo; cf_clearance=abc'},
+      );
+      final verifier = CookieVerifier(
+        porn91ProbeOverride: (_, _) async =>
+            throw const FormatException('HTTP 403 Cloudflare 风控拦截'),
+      );
+      final res = await verifier.verify('91porn.com', p91Store, const AppSettings());
+      expect(res.state, CookieVerifyState.networkError);
+      expect(res.badgeSuffix, '风控/网络受限');
     });
   });
 }

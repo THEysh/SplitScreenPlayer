@@ -76,13 +76,34 @@ class DouyuLiveResolver implements QualitySwitchableResolver {
     return cap >= 720 ? 3 : 2;
   }
 
-  Map<String, String> _headersFor(String url, {String referer = 'https://www.douyu.com/'}) {
-    final cookie = cookies?.headerForUrl(url);
+  Map<String, String> _headersFor(
+    String url, {
+    String referer = 'https://www.douyu.com/',
+    bool includeCookies = true,
+  }) {
+    final cookie = includeCookies ? cookies?.headerForUrl(url) : null;
     return {
       'User-Agent': ResolverHttpHelper.defaultUserAgent,
       'Referer': referer,
       if (cookie != null && cookie.isNotEmpty) 'Cookie': cookie,
     };
+  }
+
+  /// 从用户斗鱼 Cookie 中提取 `dy_did` / `acf_did`，保证签名 `did` 与 Cookie 一致避免「鉴权失败」
+  String _effectiveDid({required bool includeCookies}) {
+    if (includeCookies && cookies != null) {
+      final header = cookies!.headerForUrl('https://www.douyu.com/');
+      if (header != null) {
+        for (final part in header.split(';')) {
+          final eq = part.indexOf('=');
+          if (eq <= 0) continue;
+          final k = part.substring(0, eq).trim().toLowerCase();
+          final v = part.substring(eq + 1).trim();
+          if ((k == 'dy_did' || k == 'acf_did') && v.isNotEmpty) return v;
+        }
+      }
+    }
+    return _defaultDid;
   }
 
   @override
@@ -118,12 +139,51 @@ class DouyuLiveResolver implements QualitySwitchableResolver {
       throw FormatException('斗鱼直播间「$roomName」当前未开播');
     }
 
-    // 2. 获取动态加密参数并纯 Dart 计算 MD5 签名
-    const encUrl =
-        'https://www.douyu.com/wgapi/livenc/liveweb/websec/getEncryption?did=$_defaultDid';
+    final rate = rateOverride ?? rateForPreference(videoQuality);
+    final hasCookie = cookies?.hasCookiesFor('douyu.com') ?? false;
+
+    // 2-3. 获取动态加密参数并请求 FLV 直播流；若因 Cookie / did 不匹配或节点抖动返回「鉴权失败」，自动无 Cookie 重签重试一次
+    ({String url, List<MediaQualityOption> qualities, String? activeLabel}) result;
+    try {
+      result = await _fetchSignedPlay(
+        realRid: realRid,
+        rate: rate,
+        includeCookies: hasCookie,
+      );
+    } on FormatException catch (e) {
+      if (!e.message.contains('鉴权')) rethrow;
+      result = await _fetchSignedPlay(
+        realRid: realRid,
+        rate: rate,
+        includeCookies: false,
+      );
+    }
+
+    return ResolvedMedia(
+      url: result.url,
+      title: '[直播] $roomName',
+      httpHeaders: {
+        'User-Agent': ResolverHttpHelper.defaultUserAgent,
+        'Referer': 'https://www.douyu.com/$realRid',
+      },
+      isLive: true,
+      qualities: result.qualities,
+      activeQualityLabel: result.activeLabel,
+    );
+  }
+
+  Future<({String url, List<MediaQualityOption> qualities, String? activeLabel})>
+      _fetchSignedPlay({
+    required String realRid,
+    required int rate,
+    required bool includeCookies,
+  }) async {
+    final did = _effectiveDid(includeCookies: includeCookies);
+    final encUrl =
+        'https://www.douyu.com/wgapi/livenc/liveweb/websec/getEncryption?did=$did';
     final encJson = await ResolverHttpHelper.getJson(
       encUrl,
-      headers: _headersFor(encUrl),
+      headers: _headersFor(encUrl, includeCookies: includeCookies),
     );
     final encDataObj = encJson['data'];
     if (encJson['error'] != 0 || encDataObj is! Map<String, dynamic>) {
@@ -140,28 +200,14 @@ class DouyuLiveResolver implements QualitySwitchableResolver {
       isSpecial: (encDataObj['is_special'] as num?)?.toInt() ?? 0,
     );
     final encData = encDataObj['enc_data'] as String;
-    final rate = rateOverride ?? rateForPreference(videoQuality);
-
-    // 3. 请求真实 FLV 直播流与全部清晰度档位
     final playUrl = 'https://www.douyu.com/lapi/live/getH5PlayV1/$realRid';
-    final result = await _postPlayRequest(
+    return _postPlayRequest(
       playUrl: playUrl,
       referer: 'https://www.douyu.com/$realRid',
+      includeCookies: includeCookies,
       formBody:
           'enc_data=${Uri.encodeQueryComponent(encData)}'
-          '&tt=$ts&did=$_defaultDid&auth=$auth&cdn=&rate=$rate&hevc=0&fa=0&ive=0',
-    );
-
-    return ResolvedMedia(
-      url: result.url,
-      title: '[直播] $roomName',
-      httpHeaders: {
-        'User-Agent': ResolverHttpHelper.defaultUserAgent,
-        'Referer': 'https://www.douyu.com/$realRid',
-      },
-      isLive: true,
-      qualities: result.qualities,
-      activeQualityLabel: result.activeLabel,
+          '&tt=$ts&did=$did&auth=$auth&cdn=&rate=$rate&hevc=0&fa=0&ive=0',
     );
   }
 
@@ -201,11 +247,13 @@ class DouyuLiveResolver implements QualitySwitchableResolver {
     required String playUrl,
     required String referer,
     required String formBody,
+    bool includeCookies = true,
   }) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
     try {
       final req = await client.postUrl(Uri.parse(playUrl));
-      _headersFor(playUrl, referer: referer).forEach(req.headers.set);
+      _headersFor(playUrl, referer: referer, includeCookies: includeCookies)
+          .forEach(req.headers.set);
       req.headers.set('Content-Type', 'application/x-www-form-urlencoded');
       req.write(formBody);
       final resp = await req.close().timeout(const Duration(seconds: 12));

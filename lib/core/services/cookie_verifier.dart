@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import '../models/app_settings.dart';
 import 'cookie_store.dart';
 import 'resolvers/bilibili_resolver.dart';
@@ -154,8 +156,8 @@ class CookieVerifier {
     } catch (e) {
       return CookieVerifyResult(
         state: CookieVerifyState.networkError,
-        badgeSuffix: '未联网验证',
-        message: '91porn 凭证已保存，但联网核验异常：$e',
+        badgeSuffix: '风控/网络受限',
+        message: '91porn 凭证已保存（含核心登录字段），但当前遭遇风控或网络受限：$e',
       );
     }
   }
@@ -170,7 +172,9 @@ class CookieVerifier {
           preferClassic: false,
         )
         .timeout(const Duration(seconds: 12));
-    if (urls.isEmpty) return false;
+    if (urls.isEmpty) {
+      throw const HttpException('91porn 首页未返回视频列表（可能遭遇 Cloudflare 风控或网络受限）');
+    }
     final resolver = Porn91Resolver(
       proxy: settings.networkProxy,
       followSystemProxy: settings.followSystemProxy,
@@ -179,7 +183,15 @@ class CookieVerifier {
     try {
       await resolver.resolve(urls.first).timeout(const Duration(seconds: 12));
       return true;
-    } on FormatException {
+    } on FormatException catch (e) {
+      final msg = e.message.toLowerCase();
+      // Cloudflare 403 / 访问 token 受阻 / 代理不通属于网络风控，不应误判为 Cookie 已失效
+      if (msg.contains('cloudflare') ||
+          msg.contains('403') ||
+          msg.contains('代理') ||
+          msg.contains('token')) {
+        rethrow;
+      }
       return false;
     }
   }

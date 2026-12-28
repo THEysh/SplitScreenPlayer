@@ -357,11 +357,40 @@ class YtDlpResolver implements VideoSourceResolver {
     return Map<String, String>.unmodifiable({...headers, 'Referer': source});
   }
 
+  static const Set<String> _setCookieAttrKeys = {
+    'domain',
+    'path',
+    'expires',
+    'max-age',
+    'secure',
+    'httponly',
+    'samesite',
+    'priority',
+    'partitioned',
+  };
+
+  /// 将 yt-dlp `-J` 输出的 `cookies` 字段清洗为标准 HTTP `Cookie` 请求头（剔除 Domain/Path/Expires/Secure 等 Set-Cookie 属性）
+  static String sanitizeCookieHeader(String raw) {
+    final kept = <String>[];
+    for (final part in raw.split(';')) {
+      final seg = part.trim();
+      if (seg.isEmpty) continue;
+      final eq = seg.indexOf('=');
+      if (eq <= 0) continue; // 丢弃 Secure / HttpOnly / Partitioned 等无值属性
+      final key = seg.substring(0, eq).trim().toLowerCase();
+      if (_setCookieAttrKeys.contains(key)) continue;
+      kept.add(seg);
+    }
+    return kept.join('; ');
+  }
+
   static Map<String, String> _mergeCookiesHeader(
     Map<String, String> headers,
     Object? rawCookies,
   ) {
-    final cookieStr = (rawCookies is String) ? rawCookies.trim() : '';
+    final raw = (rawCookies is String) ? rawCookies.trim() : '';
+    if (raw.isEmpty) return headers;
+    final cookieStr = sanitizeCookieHeader(raw);
     if (cookieStr.isEmpty) return headers;
     final hasCookie = headers.keys.any((k) => k.toLowerCase() == 'cookie');
     if (hasCookie) return headers;
