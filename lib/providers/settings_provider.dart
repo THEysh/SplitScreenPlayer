@@ -6,6 +6,7 @@ import '../core/models/media_item.dart';
 import '../core/services/media_picker_service.dart';
 import '../core/services/player_pool_service.dart';
 import '../core/services/storage_service.dart';
+import '../core/services/web_video_resolver.dart';
 
 /// 全局常驻播放器池
 final playerPoolProvider = Provider<PlayerPoolService>((ref) {
@@ -17,6 +18,11 @@ final playerPoolProvider = Provider<PlayerPoolService>((ref) {
 /// 媒体选择器服务
 final mediaPickerProvider = Provider<MediaPickerService>((ref) {
   return MediaPickerService();
+});
+
+/// 网页视频解析服务（B站 / Twitter(X)）
+final webVideoResolverProvider = Provider<WebVideoResolver>((ref) {
+  return WebVideoResolver();
 });
 
 /// 持久化存储服务

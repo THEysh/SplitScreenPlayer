@@ -488,9 +488,52 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
 
     ref.read(layoutProvider.notifier).setActiveSlot(slotId);
 
+    var playUrl = item.uri;
+    var headers = item.httpHeaders;
+    final resolver = ref.read(webVideoResolverProvider);
+
+    if (resolver.canResolve(item.uri)) {
+      try {
+        final resolved = await resolver.resolve(item.uri);
+        playUrl = resolved.url;
+        headers = resolved.httpHeaders;
+
+        // 用解析出的真实标题更新展示（保留原始网页链接以便收藏/重启时重新获取未过期直链）
+        if (resolved.title.isNotEmpty &&
+            index < state[slotId].playlist.length &&
+            state[slotId].playlist[index].id == item.id) {
+          final updatedList = List<MediaItem>.from(state[slotId].playlist);
+          updatedList[index] = updatedList[index].copyWith(
+            title: resolved.title,
+          );
+          _updateSlot(
+            slotId,
+            (slot) => slot.copyWith(
+              playlist: List<MediaItem>.unmodifiable(updatedList),
+            ),
+          );
+        }
+      } catch (e) {
+        _updateSlot(
+          slotId,
+          (slot) => slot.copyWith(
+            isBuffering: false,
+            errorMessage: '链接解析失败：$e',
+          ),
+        );
+        return;
+      }
+    }
+
     await _applyEffectiveVolume(slotId);
     await instance.player.setRate(state[slotId].playbackRate);
-    await instance.player.open(Media(item.uri), play: autoPlay);
+    await instance.player.open(
+      Media(
+        playUrl,
+        httpHeaders: headers.isEmpty ? null : headers,
+      ),
+      play: autoPlay,
+    );
     await _applyEffectiveVolume(slotId);
     _scheduleSessionSave();
   }

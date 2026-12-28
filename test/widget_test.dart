@@ -43,6 +43,15 @@ void main() {
       );
     });
 
+    test('detects Bilibili and Twitter/X web URLs and summarizes cleanly', () {
+      const bili = 'https://www.bilibili.com/video/BV1GJ411x7h7?p=1';
+      const xUrl = 'https://x.com/NASA/status/1777406782716457219?s=20';
+      expect(extractVideoUrlFromText('快看 $bili'), bili);
+      expect(extractVideoUrlFromText(xUrl), xUrl);
+      expect(summarizeVideoUrl(bili), 'B站 · BV1GJ411x7h7');
+      expect(summarizeVideoUrl(xUrl), 'X/Twitter · #1777406782716457219');
+    });
+
     test('ignores plain non-video URLs', () {
       expect(extractVideoUrlFromText('https://github.com/THEysh'), isNull);
       expect(extractVideoUrlFromText('just some random text'), isNull);

@@ -186,7 +186,7 @@ class _MediaSourceDialogState extends ConsumerState<_MediaSourceDialog> {
                 child: Divider(height: 1),
               ),
               const Text(
-                '网络视频 URL（支持 MP4 / MKV / HLS .m3u8）',
+                '网络视频 URL（支持 MP4 / MKV / HLS / Jellyfin / B站 / Twitter(X)）',
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
               ),
               const SizedBox(height: 8),
