@@ -4,55 +4,26 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/app_settings.dart';
+import '../../core/models/source_probe_result.dart';
 import '../../core/services/cookie_store.dart';
 import '../../core/services/platform_actions_service.dart';
-import '../../core/services/resolvers/cobalt_api_resolver.dart';
 import '../../core/services/resolvers/yt_dlp_resolver.dart';
 import '../../providers/settings_provider.dart';
+import '../../providers/source_health_provider.dart';
 import 'source_status_widgets.dart';
 
-/// 设置页“支持视频源（当前状态）”卡片：
-/// 状态由当前设置（Cookie / Cobalt / yt-dlp / 平台）推导，不硬编码测试结果。
-class SupportedSourcesCard extends ConsumerStatefulWidget {
+/// 设置页「支持视频源（当前状态）」卡片：
+/// 默认按配置推导状态；支持「一键检测全部」与「单项重测」，动态发现实时在架样例验证可用性。
+class SupportedSourcesCard extends ConsumerWidget {
   const SupportedSourcesCard({super.key});
 
   @override
-  ConsumerState<SupportedSourcesCard> createState() =>
-      _SupportedSourcesCardState();
-}
-
-class _SupportedSourcesCardState extends ConsumerState<SupportedSourcesCard> {
-  bool _checking = false;
-  ({bool ok, String message})? _cobaltResult;
-
-  Future<void> _checkCobalt() async {
-    final settings = ref.read(settingsProvider);
-    final url = settings.cobaltApiUrl?.trim() ?? '';
-    if (url.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请先配置 Cobalt 服务地址与 Api-Key')),
-      );
-      return;
-    }
-    setState(() {
-      _checking = true;
-      _cobaltResult = null;
-    });
-    final result = await CobaltApiResolver.testConnection(
-      apiUrl: url,
-      apiKey: settings.cobaltApiKey,
-    );
-    if (!mounted) return;
-    setState(() {
-      _checking = false;
-      _cobaltResult = result;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
+    final health = ref.watch(sourceHealthProvider);
+    final notifier = ref.read(sourceHealthProvider.notifier);
     final store = CookieStore.fromSettings(settings);
+
     return Material(
       color: const Color(0xFF131720),
       shape: RoundedRectangleBorder(
@@ -63,220 +34,243 @@ class _SupportedSourcesCardState extends ConsumerState<SupportedSourcesCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildHeader(),
+          _buildHeader(health, notifier),
+          if (health.isRunningAll)
+            LinearProgressIndicator(
+              minHeight: 2,
+              value: health.totalCount > 0
+                  ? health.completedCount / health.totalCount
+                  : null,
+            ),
           const Divider(height: 1),
-          const SourceGroupHeader('内置解析器 · 全端零配置'),
-          ..._biliRows(store),
-          ..._socialRows(store),
+          const SourceGroupHeader('内置解析器 · 全端零配置（动态探针实时验证）'),
+          ..._buildBuiltinRows(context, health, notifier, store),
           const SourceGroupHeader('通用解析引擎'),
-          _cobaltRow(settings),
-          _ytDlpRow(settings),
+          _buildCobaltRow(context, settings, health, notifier),
+          _buildYtDlpRow(context, settings, health, notifier),
           const SourceGroupHeader('基础播放能力'),
-          ..._basicRows(),
-          _buildFooter(),
+          ..._basicCapabilityRows,
+          _buildFooter(health),
         ],
       ),
     );
   }
 
-  Widget _buildHeader() {
+  Widget _buildHeader(
+    SourceHealthState health,
+    SourceHealthNotifier notifier,
+  ) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 8, 10),
       child: Row(
         children: [
-          const Expanded(
-            child: Text(
-              '支持视频源（当前状态）',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: Colors.white,
-              ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '支持视频源（当前状态）',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+                if (health.hasAnyResult || health.isRunningAll) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    _summaryLine(health),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, color: Colors.white54),
+                  ),
+                ],
+              ],
             ),
           ),
+          const SizedBox(width: 6),
           TextButton.icon(
             key: const Key('supported-sources-refresh-button'),
             style: TextButton.styleFrom(
               visualDensity: VisualDensity.compact,
               textStyle: const TextStyle(fontSize: 12),
             ),
-            onPressed: _checking ? null : _checkCobalt,
-            icon: _checking
-                ? const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.wifi_tethering_rounded, size: 16),
-            label: Text(_checking ? '检测中' : '检测 Cobalt'),
+            onPressed: health.isRunningAll ? notifier.cancel : notifier.probeAll,
+            icon: Icon(
+              health.isRunningAll
+                  ? Icons.stop_circle_outlined
+                  : Icons.radar_rounded,
+              size: 16,
+            ),
+            label: Text(
+              health.isRunningAll
+                  ? '停止 (${health.completedCount}/${health.totalCount})'
+                  : '一键检测全部',
+            ),
           ),
         ],
       ),
     );
   }
 
-  List<Widget> _biliRows(CookieStore store) {
+  String _summaryLine(SourceHealthState health) {
+    if (health.isRunningAll) {
+      return '正在并发探测 ${health.completedCount}/${health.totalCount}...';
+    }
+    final ok = health.countByStatus(SourceProbeStatus.ok);
+    final warn = health.countByStatus(SourceProbeStatus.needsAttention);
+    final fail = health.countByStatus(SourceProbeStatus.failed);
+    final t = health.lastCheckedAt;
+    final prefix = t == null
+        ? ''
+        : '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')} · ';
+    return '$prefix可用 $ok · 需配置/验证 $warn · 失败 $fail';
+  }
+
+  List<Widget> _buildBuiltinRows(
+    BuildContext context,
+    SourceHealthState health,
+    SourceHealthNotifier notifier,
+    CookieStore store,
+  ) {
     final hasBili = store.hasCookiesFor('bilibili.com');
-    return [
-      SourceStatusRow(
-        icon: Icons.smart_display_outlined,
-        title: 'B站视频',
-        description: hasBili
-            ? '已配置 B站 Cookie，登录画质按“视频清晰度上限”生效'
-            : '未登录可用 ≤720p；粘贴含 SESSDATA 的 Cookie 解锁登录画质',
-        status: hasBili ? '已登录' : '可用',
-        color: sourceGreen,
-      ),
-      const SourceStatusRow(
-        icon: Icons.live_tv_outlined,
-        title: 'B站直播',
-        description: '粘贴 live.bilibili.com/<房间号> 即可播放',
-        status: '可用',
-        color: sourceGreen,
-      ),
-      const SourceStatusRow(
-        icon: Icons.live_tv_rounded,
-        title: '虎牙直播',
-        description: '粘贴 huya.com/<房间号或短号> 即可播放',
-        status: '可用',
-        color: sourceGreen,
-      ),
-    ];
-  }
-
-  List<Widget> _socialRows(CookieStore store) {
     final has91 = store.hasCookiesFor('91porn.com');
-    final hasPornhub = store.hasCookiesFor('pornhub.com');
+    final hasPh = store.hasCookiesFor('pornhub.com');
+    final specs = [
+      (
+        SourceProbeId.bilibiliVideo, Icons.smart_display_outlined,
+        hasBili ? '已配置 B站 Cookie，登录画质按“视频清晰度上限”生效' : '未登录可用 ≤720p；粘贴含 SESSDATA 的 Cookie 解锁登录画质',
+        hasBili ? '已登录' : '待检测', hasBili ? sourceGreen : sourceBlue,
+      ),
+      (SourceProbeId.bilibiliLive, Icons.live_tv_outlined, '粘贴 live.bilibili.com/<房间号> 即可播放', '待检测', sourceBlue),
+      (SourceProbeId.huyaLive, Icons.live_tv_rounded, '粘贴 huya.com/<房间号或短号> 即可播放', '待检测', sourceBlue),
+      (SourceProbeId.twitter, Icons.alternate_email_rounded, 'x.com / twitter.com 推文中的公开视频', '待检测', sourceBlue),
+      (SourceProbeId.youtube, Icons.ondemand_video_outlined, 'youtube.com / youtu.be / Shorts；网络需可访问', '待检测', sourceBlue),
+      (
+        SourceProbeId.porn91, Icons.lock_outline_rounded,
+        has91 ? '已配置 91porn Cookie；点右侧图标可立即实测' : '需在“登录凭证”粘贴整段 91porn Cookie（Cloudflare / 登录风控）',
+        has91 ? '已配置' : '需 Cookie', has91 ? sourceBlue : sourceAmber,
+      ),
+      (
+        SourceProbeId.pornhub, Icons.explicit_outlined,
+        hasPh ? '已配置 Pornhub Cookie，优先直连 MP4，失败回退 HLS' : '自动合并页面会话 Cookie；失败时在“登录凭证”粘贴整段 Cookie',
+        hasPh ? '已配置' : '待检测', sourceBlue,
+      ),
+    ];
     return [
-      const SourceStatusRow(
-        icon: Icons.alternate_email_rounded,
-        title: 'X / Twitter',
-        description: 'x.com / twitter.com 推文中的公开视频',
-        status: '可用',
-        color: sourceGreen,
-      ),
-      const SourceStatusRow(
-        icon: Icons.ondemand_video_outlined,
-        title: 'YouTube',
-        description: 'youtube.com / youtu.be / Shorts；网络需可访问',
-        status: '可用',
-        color: sourceGreen,
-      ),
-      SourceStatusRow(
-        icon: Icons.lock_outline_rounded,
-        title: '91porn',
-        description: has91
-            ? '已配置 91porn Cookie；若仍提示登录请更新 Cookie'
-            : '需在“登录凭证”粘贴整段 91porn Cookie（Cloudflare / 登录风控）',
-        status: has91 ? '已配置' : '需 Cookie',
-        color: has91 ? sourceGreen : sourceAmber,
-      ),
-      SourceStatusRow(
-        icon: Icons.explicit_outlined,
-        title: 'Pornhub',
-        description: hasPornhub
-            ? '已配置 Pornhub Cookie，优先直连 MP4，失败回退 HLS'
-            : '自动合并页面会话 Cookie；失败时在“登录凭证”粘贴整段 Cookie',
-        status: hasPornhub ? '已配置' : '可用',
-        color: sourceGreen,
-      ),
+      for (final (id, icon, desc, status, color) in specs)
+        _probeableRow(
+          context, id, icon, desc, status, color, health, notifier,
+        ),
     ];
   }
 
-  Widget _cobaltRow(AppSettings settings) {
-    final cobaltUrl = settings.cobaltApiUrl?.trim() ?? '';
-    final cobaltConfigured = cobaltUrl.isNotEmpty;
-    final cobaltResult = _cobaltResult;
-    return SourceStatusRow(
-      icon: Icons.cloud_outlined,
-      title: 'Cobalt 远程解析',
-      description: cobaltResult != null
-          ? cobaltResult.message
-          : cobaltConfigured
-              ? '$cobaltUrl · 点右上角“检测 Cobalt”验证连通性'
-              : '未配置：填写服务地址与 Api-Key 后全端可用',
-      status: cobaltResult != null
-          ? (cobaltResult.ok ? '在线' : '检测失败')
-          : (cobaltConfigured ? '已配置' : '未配置'),
-      color: cobaltResult != null
-          ? (cobaltResult.ok ? sourceGreen : sourceRed)
-          : (cobaltConfigured ? sourceBlue : sourceGrey),
+  Widget _buildCobaltRow(
+    BuildContext context,
+    AppSettings s,
+    SourceHealthState health,
+    SourceHealthNotifier notifier,
+  ) {
+    final url = s.cobaltApiUrl?.trim() ?? '';
+    final ok = url.isNotEmpty;
+    return _probeableRow(
+      context,
+      SourceProbeId.cobalt,
+      Icons.cloud_outlined,
+      ok ? '$url · 点右侧图标或“一键检测全部”验证连通性' : '未配置：填写服务地址与 Api-Key 后全端可用',
+      ok ? '已配置' : '未配置',
+      ok ? sourceBlue : sourceGrey,
+      health,
+      notifier,
     );
   }
 
-  Widget _ytDlpRow(AppSettings settings) {
-    final isDesktop = PlatformActionsService.isDesktop;
-    final ytDlpPath = (isDesktop && settings.enableYtDlp)
-        ? YtDlpResolver.resolveBinaryPath(customPath: settings.ytDlpPath)
+  Widget _buildYtDlpRow(
+    BuildContext context,
+    AppSettings s,
+    SourceHealthState health,
+    SourceHealthNotifier notifier,
+  ) {
+    final desktop = PlatformActionsService.isDesktop;
+    final path = (desktop && s.enableYtDlp)
+        ? YtDlpResolver.resolveBinaryPath(customPath: s.ytDlpPath)
         : null;
-    final ytDlpFound = ytDlpPath != null && File(ytDlpPath).existsSync();
-    return SourceStatusRow(
-      icon: Icons.terminal_rounded,
-      title: 'yt-dlp（仅桌面端）',
-      description: !isDesktop
+    final found = path != null && File(path).existsSync();
+    return _probeableRow(
+      context,
+      SourceProbeId.ytDlp,
+      Icons.terminal_rounded,
+      !desktop
           ? '手机端不支持本地 yt-dlp，请使用内置解析器或 Cobalt'
-          : !settings.enableYtDlp
+          : !s.enableYtDlp
               ? '已在设置中关闭'
-              : ytDlpFound
-                  ? '已安装：$ytDlpPath'
+              : found
+                  ? '已安装：$path'
                   : '未找到可执行文件，请安装 yt-dlp 或在设置中填写路径',
-      status: !isDesktop
-          ? '仅桌面'
-          : !settings.enableYtDlp
-              ? '已关闭'
-              : ytDlpFound
-                  ? '已安装'
-                  : '未安装',
-      color: !isDesktop || !settings.enableYtDlp
-          ? sourceGrey
-          : ytDlpFound
-              ? sourceGreen
-              : sourceAmber,
+      !desktop ? '仅桌面' : (!s.enableYtDlp ? '已关闭' : (found ? '已安装' : '未安装')),
+      !desktop || !s.enableYtDlp ? sourceGrey : (found ? sourceGreen : sourceAmber),
+      health,
+      notifier,
     );
   }
 
-  List<Widget> _basicRows() {
-    return const [
-      SourceStatusRow(
-        icon: Icons.link_rounded,
-        title: '直链视频',
-        description: 'mp4 / m3u8 / webm 等 HTTP(S) 直链',
-        status: '可用',
-        color: sourceGreen,
-      ),
-      SourceStatusRow(
-        icon: Icons.folder_open_rounded,
-        title: '本地视频',
-        description: '系统文件选择器（Android / iOS / Windows）',
-        status: '可用',
-        color: sourceGreen,
-      ),
-      SourceStatusRow(
-        icon: Icons.playlist_play_rounded,
-        title: 'IPTV / M3U 订阅',
-        description: '在线订阅、分组筛选、搜索、多选播放',
-        status: '可用',
-        color: sourceGreen,
-      ),
-      SourceStatusRow(
-        icon: Icons.content_paste_rounded,
-        title: '剪贴板识别',
-        description: '复制视频链接后自动提示加入分屏',
-        status: '可用',
-        color: sourceGreen,
-      ),
-    ];
+  Widget _probeableRow(
+    BuildContext context,
+    SourceProbeId id,
+    IconData icon,
+    String fallbackDesc,
+    String fallbackStatus,
+    Color fallbackColor,
+    SourceHealthState health,
+    SourceHealthNotifier notifier,
+  ) {
+    final probed = health.results[id];
+    final checking = probed?.status == SourceProbeStatus.checking;
+    return SourceStatusRow(
+      key: Key('source-row-${id.name}'),
+      icon: icon,
+      title: id.label,
+      description: probed?.summary ?? fallbackDesc,
+      status: probed?.displayBadge ?? fallbackStatus,
+      color: probed != null ? colorForProbeStatus(probed.status) : fallbackColor,
+      isChecking: checking,
+      onRetest: () => notifier.probeOne(id),
+      onTap: (probed != null && !checking)
+          ? () => showSourceProbeDetailDialog(
+                context,
+                probed,
+                onRetest: () => notifier.probeOne(id),
+              )
+          : null,
+    );
   }
 
-  Widget _buildFooter() {
+  Widget _buildFooter(SourceHealthState health) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
       child: Text(
-        '共 13 项 · 内置 7 · 引擎 2 · 基础播放 4；状态随设置与平台实时变化',
+        health.hasAnyResult
+            ? '点击任意已检测项可查看动态测试目标与排查建议；探测结果仅保留在当前会话'
+            : '共 13 项 · 内置 7 · 引擎 2 · 基础播放 4；点击右上角「一键检测全部」实时验证',
         style: const TextStyle(fontSize: 11, color: Colors.white38),
       ),
     );
   }
+
+  static const List<(IconData, String, String)> _basicSpecs = [
+    (Icons.link_rounded, '直链视频', 'mp4 / m3u8 / webm 等 HTTP(S) 直链'),
+    (Icons.folder_open_rounded, '本地视频', '系统文件选择器（Android / iOS / Windows）'),
+    (Icons.playlist_play_rounded, 'IPTV / M3U 订阅', '在线订阅、分组筛选、搜索、多选播放'),
+    (Icons.content_paste_rounded, '剪贴板识别', '复制视频链接后自动提示加入分屏'),
+  ];
+
+  static List<Widget> get _basicCapabilityRows => [
+        for (final (icon, title, desc) in _basicSpecs)
+          SourceStatusRow(
+            icon: icon, title: title, description: desc,
+            status: '可用', color: sourceGreen,
+          ),
+      ];
 }

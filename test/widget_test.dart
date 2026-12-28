@@ -1001,6 +1001,7 @@ var flashvars_485493935 = {"video_title":"Test &amp; Title","mediaDefinitions":[
       find.byKey(const Key('supported-sources-refresh-button')),
       findsOneWidget,
     );
+    expect(find.text('一键检测全部'), findsOneWidget);
     expect(find.text('B站视频'), findsOneWidget);
     expect(find.text('91porn'), findsOneWidget);
     expect(find.text('Pornhub'), findsOneWidget);
@@ -1008,12 +1009,6 @@ var flashvars_485493935 = {"video_title":"Test &amp; Title","mediaDefinitions":[
     expect(find.text('yt-dlp（仅桌面端）'), findsOneWidget);
     expect(find.text('IPTV / M3U 订阅'), findsOneWidget);
     expect(find.textContaining('共 13 项'), findsOneWidget);
-
-    await tester.tap(
-      find.byKey(const Key('supported-sources-refresh-button')),
-    );
-    await tester.pump();
-    expect(find.text('请先配置 Cobalt 服务地址与 Api-Key'), findsOneWidget);
   });
 
   group('StorageService', () {
