@@ -1,14 +1,45 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import '../platform_actions_service.dart';
+import '../system_proxy_service.dart';
 import 'video_source_resolver.dart';
 
 /// 桌面端开源 yt-dlp 外挂解析器（Win / macOS / Linux）：覆盖斗鱼/虎牙/Twitch/抖音/小红书/YouTube 等上千站点
 class YtDlpResolver implements VideoSourceResolver {
-  const YtDlpResolver({this.executablePath});
+  const YtDlpResolver({
+    this.executablePath,
+    this.proxy,
+    this.followSystemProxy = true,
+    this.cookies,
+  });
 
   final String? executablePath;
+
+  /// 可选手动代理（http:// 或 socks5:// 等），对应 yt-dlp `--proxy`
+  final String? proxy;
+
+  /// 未手动指定代理时，是否显式传入自动探测到的系统代理
+  final bool followSystemProxy;
+
+  /// 可选 Cookies 来源：cookies.txt 路径 → `--cookies`；浏览器名 → `--cookies-from-browser`
+  final String? cookies;
+
+  static const Duration resolveTimeout = Duration(seconds: 45);
+
+  /// 常见浏览器名（`--cookies-from-browser` 支持的取值，可附带 `:Profile` 后缀）
+  static const Set<String> _knownBrowsers = {
+    'brave',
+    'chrome',
+    'chromium',
+    'edge',
+    'firefox',
+    'opera',
+    'safari',
+    'vivaldi',
+    'whale',
+  };
 
   String get _binary => resolveBinaryPath(customPath: executablePath);
 
@@ -66,27 +97,27 @@ class YtDlpResolver implements VideoSourceResolver {
     }
 
     final bin = _binary;
+    final url = rawUrl.trim();
+    final effectiveProxy = await SystemProxyService.resolveEffective(
+      manualProxy: proxy,
+      followSystem: followSystemProxy,
+    );
     final ProcessResult result;
     try {
       result = await Process.run(
         bin,
-        [
-          '-J',
-          '--no-playlist',
-          '--no-warnings',
-          '--socket-timeout',
-          '15',
-          '-f',
-          'best[protocol^=http][vcodec!=none][acodec!=none]/best[vcodec!=none]/best',
-          rawUrl.trim(),
-        ],
+        buildArguments(url, proxy: effectiveProxy, cookies: cookies),
         runInShell: Platform.isWindows && !File(bin).existsSync(),
         stdoutEncoding: const Utf8Codec(allowMalformed: true),
         stderrEncoding: systemEncoding,
-      ).timeout(const Duration(seconds: 25));
+      ).timeout(resolveTimeout);
     } on ProcessException {
       throw const FormatException(
         '本机未找到 yt-dlp，请先安装（winget install yt-dlp）或在设置中关闭/指定路径',
+      );
+    } on TimeoutException {
+      throw FormatException(
+        'yt-dlp 解析超时（${resolveTimeout.inSeconds}s），请检查网络代理设置是否可访问目标站点',
       );
     }
 
@@ -94,17 +125,12 @@ class YtDlpResolver implements VideoSourceResolver {
       final err = (result.stderr as String? ?? '').trim();
       final lowerErr = err.toLowerCase();
       if (lowerErr.contains('is not recognized') ||
-          lowerErr.contains('not found') ||
           err.contains('不是内部或外部命令')) {
         throw const FormatException(
           '本机未安装 yt-dlp（可运行 winget install yt-dlp 或配置 Cobalt 网关）',
         );
       }
-      throw FormatException(
-        err.isNotEmpty
-            ? err.split('\n').last
-            : 'yt-dlp 解析退出码 ${result.exitCode}',
-      );
+      throw FormatException(describeError(err, exitCode: result.exitCode));
     }
 
     final stdout = (result.stdout as String? ?? '').trim();
@@ -117,14 +143,107 @@ class YtDlpResolver implements VideoSourceResolver {
       throw const FormatException('yt-dlp 返回格式异常');
     }
 
-    return parseInfoJson(decoded, fallbackTitle: rawUrl.trim());
+    return parseInfoJson(decoded, fallbackTitle: url, sourceUrl: url);
+  }
+
+  /// 组装 yt-dlp 命令行参数（纯函数，便于单元测试）
+  ///
+  /// 格式优先级：直连 HTTP 渐进 MP4（audio+video 单文件）> 直连带编码信息的单文件
+  /// > 其它直连 HTTP > 通用单文件 > 任意最佳。Pornhub 等站点的直连 1080p/720p MP4
+  /// 在 yt-dlp 信息里 `vcodec`/`acodec` 为 null，旧选择器会跳过它们而落到 18s 长段的
+  /// HLS（首播慢、易卡顿）；优先渐进 MP4 可用 Range 边下边播，启动更快更稳。
+  static const String preferredFormatSelector =
+      'best[protocol^=http][ext=mp4][vcodec=none][acodec=none]'
+      '/best[protocol^=http][vcodec!=none][acodec!=none]'
+      '/best[protocol^=http][ext=mp4]'
+      '/best[vcodec!=none][acodec!=none]'
+      '/best';
+
+  static List<String> buildArguments(
+    String url, {
+    String? proxy,
+    String? cookies,
+  }) {
+    final trimmedProxy = proxy?.trim();
+    final trimmedCookies = cookies?.trim();
+    return [
+      '-J',
+      '--no-playlist',
+      // 首页 / 列表页只做扁平枚举且仅取 1 条，避免分页列表无限翻页导致超时
+      '--flat-playlist',
+      '--playlist-end',
+      '1',
+      '--no-warnings',
+      '--socket-timeout',
+      '15',
+      if (trimmedProxy != null && trimmedProxy.isNotEmpty) ...[
+        '--proxy',
+        trimmedProxy,
+      ],
+      if (trimmedCookies != null && trimmedCookies.isNotEmpty)
+        ...(_isBrowserCookieSource(trimmedCookies)
+            ? ['--cookies-from-browser', trimmedCookies]
+            : ['--cookies', trimmedCookies]),
+      '-f',
+      preferredFormatSelector,
+      url,
+    ];
+  }
+
+  static bool _isBrowserCookieSource(String value) {
+    final browser = value.split(RegExp(r'[:+]')).first.toLowerCase();
+    return _knownBrowsers.contains(browser);
+  }
+
+  /// 将 yt-dlp stderr 转换为面向用户的中文提示
+  static String describeError(String stderr, {int? exitCode}) {
+    final err = stderr.trim();
+    final lower = err.toLowerCase();
+    if (lower.contains('unsupported url')) {
+      return '该链接不是可识别的视频页，请粘贴具体视频播放页链接'
+          '（如 .../view_video.php?viewkey=xxxx）';
+    }
+    if (lower.contains('no longer supported')) {
+      return 'yt-dlp 已官方停止支持该站点，无法通过 yt-dlp 解析';
+    }
+    if ((lower.contains('could not copy') && lower.contains('cookie')) ||
+        lower.contains('dpapi') ||
+        lower.contains('failed to decrypt')) {
+      return '读取浏览器 Cookies 失败（Chrome/Edge 需先完全关闭浏览器，且新版已加密难以读取），'
+          '建议改用 firefox 或导出 cookies.txt 文件路径';
+    }
+    if (lower.contains('timed out') ||
+        lower.contains('connection refused') ||
+        lower.contains('getaddrinfo failed') ||
+        lower.contains('unable to download webpage')) {
+      final lastLine = err.split('\n').last;
+      return '无法访问目标站点（请检查「网络代理」设置）：$lastLine';
+    }
+    if (lower.contains('http error 403') ||
+        lower.contains('geo-restrict') ||
+        lower.contains('not available in your country')) {
+      final lastLine = err.split('\n').last;
+      return '目标站点拒绝访问（可能是地区限制，可尝试更换代理节点或配置 Cookies）：$lastLine';
+    }
+    if (err.isNotEmpty) return err.split('\n').last;
+    return 'yt-dlp 解析退出码 ${exitCode ?? -1}';
   }
 
   /// 解析 yt-dlp `-J` 输出 JSON（独立纯函数，便于单元测试）
+  ///
+  /// [sourceUrl] 为原始网页地址：当 yt-dlp 未返回 Referer 时自动补全，
+  /// 规避部分站点 CDN（如 91porn）校验来源页导致的 403。
   static ResolvedMedia parseInfoJson(
     Map<String, dynamic> json, {
     required String fallbackTitle,
+    String? sourceUrl,
   }) {
+    final type = (json['_type'] as String?)?.toLowerCase();
+    if (type == 'playlist' || type == 'multi_video') {
+      throw const FormatException(
+        '这是列表/首页链接而非单个视频，请打开具体视频后复制播放页链接',
+      );
+    }
     final title = (json['title'] as String?)?.trim();
     final extractor = ((json['extractor'] as String?) ?? '').toLowerCase();
     final isLive = (json['is_live'] as bool?) ??
@@ -166,6 +285,8 @@ class YtDlpResolver implements VideoSourceResolver {
       throw const FormatException('yt-dlp 未提取到可播放直链');
     }
 
+    headers = withRefererFallback(headers, sourceUrl);
+
     return ResolvedMedia(
       url: streamUrl,
       title: (title != null && title.isNotEmpty) ? title : fallbackTitle,
@@ -192,6 +313,23 @@ class YtDlpResolver implements VideoSourceResolver {
       // 未安装或路径无效
     }
     return null;
+  }
+
+  /// 若请求头中缺少 Referer（大小写不敏感），以原始网页地址补全
+  static Map<String, String> withRefererFallback(
+    Map<String, String> headers,
+    String? sourceUrl,
+  ) {
+    final source = sourceUrl?.trim();
+    if (source == null || source.isEmpty) return headers;
+    final uri = Uri.tryParse(source);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      return headers;
+    }
+    final hasReferer =
+        headers.keys.any((key) => key.toLowerCase() == 'referer');
+    if (hasReferer) return headers;
+    return Map<String, String>.unmodifiable({...headers, 'Referer': source});
   }
 
   static Map<String, String> _extractHeaders(Object? raw) {

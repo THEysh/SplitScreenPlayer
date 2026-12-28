@@ -36,6 +36,23 @@ abstract final class ResolverHttpHelper {
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
+  /// 规范化用户输入的代理地址：缺省协议时补全 http://；非法输入返回 null
+  /// 支持 http / https / socks4 / socks4a / socks5 / socks5h（libmpv 仅能使用 http 代理）
+  static String? normalizeProxy(String? raw) {
+    var value = raw?.trim() ?? '';
+    if (value.isEmpty) return null;
+    if (!value.contains('://')) value = 'http://$value';
+    final uri = Uri.tryParse(value);
+    if (uri == null || uri.host.isEmpty) return null;
+    const allowed = {'http', 'https', 'socks4', 'socks4a', 'socks5', 'socks5h'};
+    if (!allowed.contains(uri.scheme.toLowerCase())) return null;
+    return value.endsWith('/') ? value.substring(0, value.length - 1) : value;
+  }
+
+  /// 判断代理是否可被 libmpv / FFmpeg 使用（仅支持 HTTP CONNECT 代理）
+  static bool isHttpProxy(String? proxy) =>
+      Uri.tryParse(proxy ?? '')?.scheme.toLowerCase() == 'http';
+
   /// 判断链接是否已是可直接播放的直链、局域网/私网流或非 HTTP 协议流（供通用兜底解析器跳过）
   static bool isDirectMediaUrl(Uri uri) {
     final scheme = uri.scheme.toLowerCase();

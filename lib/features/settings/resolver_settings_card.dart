@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/services/platform_actions_service.dart';
+import 'cookie_settings_section.dart';
+import 'video_quality_tile.dart';
 import '../../core/services/resolvers/cobalt_api_resolver.dart';
 import '../../core/services/resolvers/yt_dlp_resolver.dart';
 import '../../providers/settings_provider.dart';
@@ -70,11 +72,56 @@ class _ResolverSettingsCardState extends ConsumerState<ResolverSettingsCard> {
     final current = ref.read(settingsProvider).ytDlpPath ?? '';
     final result = await showDialog<String?>(
       context: context,
-      builder: (_) => _YtDlpPathDialog(initialPath: current),
+      builder: (_) => _SingleFieldDialog(
+        title: '自定义 yt-dlp 路径',
+        hintText: '留空自动从 PATH 查找，或填 C:\\tools\\yt-dlp.exe',
+        initialValue: current,
+      ),
     );
     if (result == null || !mounted) return;
     await ref.read(settingsProvider.notifier).setYtDlpPath(result);
     await _detectYtDlp();
+  }
+
+  Future<void> _editYtDlpCookies() async {
+    final current = ref.read(settingsProvider).ytDlpCookies ?? '';
+    final result = await showDialog<String?>(
+      context: context,
+      builder: (_) => _SingleFieldDialog(
+        title: 'yt-dlp Cookies 来源',
+        hintText: 'firefox 或 D:\\cookies.txt（留空不使用）',
+        helperText: '填浏览器名（firefox / chrome / edge，可写 firefox:Profile）将读取该浏览器登录态；'
+            'Chrome/Edge 新版 Cookies 加密且需关闭浏览器，推荐 firefox 或用扩展导出 Netscape 格式 cookies.txt。'
+            '用于需要登录 / 年龄验证 / 每日次数限制的站点。',
+        initialValue: current,
+      ),
+    );
+    if (result == null || !mounted) return;
+    await ref.read(settingsProvider.notifier).setYtDlpCookies(result);
+  }
+
+  Future<void> _editNetworkProxy() async {
+    final current = ref.read(settingsProvider).networkProxy ?? '';
+    final result = await showDialog<String?>(
+      context: context,
+      builder: (_) => _SingleFieldDialog(
+        title: '网络代理',
+        hintText: 'http://127.0.0.1:7890（留空直连）',
+        helperText: '同时用于 yt-dlp 解析与播放器取流。播放器仅支持 HTTP 代理；'
+            '填 socks5:// 时只有 yt-dlp 解析会走代理。',
+        initialValue: current,
+      ),
+    );
+    if (result == null || !mounted) return;
+    final ok = await ref.read(settingsProvider.notifier).setNetworkProxy(result);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('代理格式无效，示例：http://127.0.0.1:7890 或 socks5://127.0.0.1:1080'),
+          duration: Duration(seconds: 3),
+        ),
+      );
+    }
   }
 
   Future<void> _editCobaltConfig() async {
@@ -168,11 +215,71 @@ class _ResolverSettingsCardState extends ConsumerState<ResolverSettingsCard> {
                       settings.ytDlpPath != null ? '已自定义路径' : '自定义路径',
                     ),
                   ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      textStyle: const TextStyle(fontSize: 12),
+                    ),
+                    onPressed: _editYtDlpCookies,
+                    icon: const Icon(Icons.cookie_outlined, size: 15),
+                    label: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 220),
+                      child: Text(
+                        settings.ytDlpCookies != null
+                            ? 'Cookies：${settings.ytDlpCookies}'
+                            : '配置 Cookies',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
             const Divider(height: 1),
           ],
+          const CookieSettingsSection(),
+          const Divider(height: 1),
+          // 移动端随系统 VPN / 蜂窝网络走，不提供桌面端专属的代理与 Cookies 入口
+          if (PlatformActionsService.isDesktop) ...[
+            ListTile(
+              title: const Text('网络代理（仅桌面端）'),
+              subtitle: Text(
+                settings.networkProxy != null
+                    ? '已启用：${settings.networkProxy}'
+                    : '未配置（默认跟随系统代理；若代理工具仅开本地端口，可手动填 http://127.0.0.1:7890）',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: settings.networkProxy != null
+                      ? const Color(0xFF60A5FA)
+                      : Colors.white60,
+                ),
+              ),
+              trailing: OutlinedButton(
+                key: const Key('network-proxy-config-button'),
+                style: OutlinedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  textStyle: const TextStyle(fontSize: 12),
+                ),
+                onPressed: _editNetworkProxy,
+                child: Text(settings.networkProxy != null ? '修改' : '配置'),
+              ),
+            ),
+            SwitchListTile(
+              title: const Text('自动跟随系统代理'),
+              subtitle: const Text(
+                '默认开启：读取系统代理设置；TUN / VPN 模式无需开启',
+                style: TextStyle(fontSize: 12),
+              ),
+              value: settings.followSystemProxy,
+              onChanged: notifier.setFollowSystemProxy,
+            ),
+            const Divider(height: 1),
+          ],
+          const VideoQualityTile(),
+          const Divider(height: 1),
           ListTile(
             title: const Text('Cobalt 远程解析网关（全端通用）'),
             subtitle: Text(
@@ -189,6 +296,7 @@ class _ResolverSettingsCardState extends ConsumerState<ResolverSettingsCard> {
               ),
             ),
             trailing: OutlinedButton(
+              key: const Key('cobalt-config-button'),
               style: OutlinedButton.styleFrom(
                 visualDensity: VisualDensity.compact,
                 textStyle: const TextStyle(fontSize: 12),
@@ -213,22 +321,30 @@ class _ResolverSettingsCardState extends ConsumerState<ResolverSettingsCard> {
   }
 }
 
-class _YtDlpPathDialog extends StatefulWidget {
-  const _YtDlpPathDialog({required this.initialPath});
+class _SingleFieldDialog extends StatefulWidget {
+  const _SingleFieldDialog({
+    required this.title,
+    required this.hintText,
+    required this.initialValue,
+    this.helperText,
+  });
 
-  final String initialPath;
+  final String title;
+  final String hintText;
+  final String initialValue;
+  final String? helperText;
 
   @override
-  State<_YtDlpPathDialog> createState() => _YtDlpPathDialogState();
+  State<_SingleFieldDialog> createState() => _SingleFieldDialogState();
 }
 
-class _YtDlpPathDialogState extends State<_YtDlpPathDialog> {
+class _SingleFieldDialogState extends State<_SingleFieldDialog> {
   late final TextEditingController _controller;
 
   @override
   void initState() {
     super.initState();
-    _controller = TextEditingController(text: widget.initialPath);
+    _controller = TextEditingController(text: widget.initialValue);
   }
 
   @override
@@ -242,15 +358,17 @@ class _YtDlpPathDialogState extends State<_YtDlpPathDialog> {
     final width = (MediaQuery.sizeOf(context).width - 40).clamp(260.0, 440.0);
     return AlertDialog(
       backgroundColor: const Color(0xFF161B22),
-      title: const Text('自定义 yt-dlp 路径'),
+      title: Text(widget.title),
       content: SizedBox(
         width: width,
         child: TextField(
           controller: _controller,
           autofocus: true,
-          decoration: const InputDecoration(
-            hintText: '留空自动从 PATH 查找，或填 C:\\tools\\yt-dlp.exe',
-            border: OutlineInputBorder(),
+          decoration: InputDecoration(
+            hintText: widget.hintText,
+            helperText: widget.helperText,
+            helperMaxLines: 5,
+            border: const OutlineInputBorder(),
             isDense: true,
           ),
           onSubmitted: (v) => Navigator.of(context).pop(v),

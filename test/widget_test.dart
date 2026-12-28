@@ -10,18 +10,29 @@ import 'package:split_screen_player/core/models/iptv_channel.dart';
 import 'package:split_screen_player/core/models/layout_state.dart';
 import 'package:split_screen_player/core/models/media_item.dart';
 import 'package:split_screen_player/core/models/slot_state.dart';
+import 'package:split_screen_player/core/models/video_quality.dart';
 import 'package:split_screen_player/core/services/download_service.dart';
+import 'package:split_screen_player/core/services/cookie_store.dart';
+import 'package:split_screen_player/core/services/cookie_transfer.dart';
 import 'package:split_screen_player/core/services/m3u_parser.dart';
 import 'package:split_screen_player/core/services/platform_actions_service.dart';
+import 'package:split_screen_player/core/services/resolvers/bilibili_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/bilibili_live_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/cobalt_api_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/huya_live_resolver.dart';
+import 'package:split_screen_player/core/services/resolvers/porn91_resolver.dart';
+import 'package:split_screen_player/core/services/resolvers/pornhub_resolver.dart';
+import 'package:split_screen_player/core/services/resolvers/video_source_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/youtube_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/yt_dlp_resolver.dart';
 import 'package:split_screen_player/core/services/storage_service.dart';
+import 'package:split_screen_player/core/services/system_proxy_service.dart';
 import 'package:split_screen_player/core/services/web_video_resolver.dart';
 import 'package:split_screen_player/core/utils/time_formatter.dart';
 import 'package:split_screen_player/core/utils/video_url_detector.dart';
+import 'package:split_screen_player/features/settings/cookie_settings_section.dart';
+import 'package:split_screen_player/features/settings/pasted_cookie_dialog.dart';
+import 'package:split_screen_player/features/settings/supported_sources_card.dart';
 import 'package:split_screen_player/providers/layout_provider.dart';
 import 'package:split_screen_player/providers/slot_providers.dart';
 
@@ -112,6 +123,143 @@ void main() {
   });
 
   group('WebVideoResolver plugin registry & fallback chain', () {
+    test('yt-dlp args include proxy / cookies and Referer fallback works', () {
+      const page = 'https://cn.pornhub.com/view_video.php?viewkey=abc123';
+      final args = YtDlpResolver.buildArguments(
+        page,
+        proxy: 'http://127.0.0.1:7890',
+        cookies: 'firefox',
+      );
+      expect(args.last, page);
+      expect(args, containsAllInOrder(['--proxy', 'http://127.0.0.1:7890']));
+      expect(args, containsAllInOrder(['--cookies-from-browser', 'firefox']));
+      expect(args, contains('--flat-playlist'));
+      expect(args, contains(YtDlpResolver.preferredFormatSelector));
+      // 直连 HTTP 渐进 MP4（vcodec/acodec 可能为 null）必须排在 HLS 之前
+      expect(
+        YtDlpResolver.preferredFormatSelector.indexOf(
+          'best[protocol^=http][ext=mp4][vcodec=none][acodec=none]',
+        ),
+        0,
+      );
+
+      final fileArgs = YtDlpResolver.buildArguments(
+        page,
+        cookies: r'D:\cookies.txt',
+      );
+      expect(fileArgs, containsAllInOrder(['--cookies', r'D:\cookies.txt']));
+      expect(fileArgs, isNot(contains('--proxy')));
+
+      final parsed = YtDlpResolver.parseInfoJson(
+        {
+          'title': '91 video',
+          'url': 'https://cdn.example/v.mp4',
+          'http_headers': {'User-Agent': 'UA'},
+        },
+        fallbackTitle: 'fallback',
+        sourceUrl: 'https://www.91porn.com/view_video.php?viewkey=k1',
+      );
+      expect(
+        parsed.httpHeaders['Referer'],
+        'https://www.91porn.com/view_video.php?viewkey=k1',
+      );
+      expect(parsed.httpHeaders['User-Agent'], 'UA');
+
+      final keep = YtDlpResolver.withRefererFallback(
+        {'referer': 'https://a.com/'},
+        'https://b.com/x',
+      );
+      expect(keep, {'referer': 'https://a.com/'});
+
+      expect(
+        () => YtDlpResolver.parseInfoJson(
+          {'_type': 'playlist', 'entries': []},
+          fallbackTitle: 'x',
+        ),
+        throwsFormatException,
+      );
+      expect(
+        YtDlpResolver.describeError(
+          'ERROR: Unsupported URL: https://www.91porn.com/',
+        ),
+        contains('具体视频播放页'),
+      );
+    });
+
+    test('normalizes proxy input and detects mpv-compatible proxies', () {
+      expect(
+        ResolverHttpHelper.normalizeProxy('127.0.0.1:7890'),
+        'http://127.0.0.1:7890',
+      );
+      expect(
+        ResolverHttpHelper.normalizeProxy('socks5://127.0.0.1:1080/'),
+        'socks5://127.0.0.1:1080',
+      );
+      expect(ResolverHttpHelper.normalizeProxy('ftp://x:1'), isNull);
+      expect(ResolverHttpHelper.normalizeProxy('  '), isNull);
+      expect(ResolverHttpHelper.isHttpProxy('http://127.0.0.1:7890'), isTrue);
+      expect(ResolverHttpHelper.isHttpProxy('socks5://127.0.0.1:1080'), isFalse);
+
+      final restored = AppSettings.fromJson(
+        const AppSettings(
+          networkProxy: 'http://127.0.0.1:7890',
+          ytDlpCookies: 'firefox',
+        ).toJson(),
+      );
+      expect(restored.networkProxy, 'http://127.0.0.1:7890');
+      expect(restored.ytDlpCookies, 'firefox');
+      expect(
+        restored.copyWith(clearNetworkProxy: true).networkProxy,
+        isNull,
+      );
+    });
+
+    test('parses Windows / macOS / env system proxy settings', () {
+      const winReg = '''
+    ProxyEnable    REG_DWORD    0x1
+    ProxyServer    REG_SZ       http=127.0.0.1:7890;https=127.0.0.1:7890;socks=127.0.0.1:1080
+''';
+      expect(
+        SystemProxyService.parseWindowsRegQuery(winReg),
+        'http://127.0.0.1:7890',
+      );
+      expect(
+        SystemProxyService.parseWindowsRegQuery(
+          '    ProxyEnable    REG_DWORD    0x0\n    ProxyServer    REG_SZ    127.0.0.1:7890',
+        ),
+        isNull,
+      );
+      expect(
+        SystemProxyService.parseWindowsProxyServer('127.0.0.1:7890'),
+        'http://127.0.0.1:7890',
+      );
+      expect(
+        SystemProxyService.parseWindowsProxyServer('socks=127.0.0.1:1080'),
+        'socks5://127.0.0.1:1080',
+      );
+      const macOutput = '''
+<dictionary> {
+  HTTPEnable : 1
+  HTTPPort : 7890
+  HTTPProxy : 127.0.0.1
+  SOCKSEnable : 1
+  SOCKSPort : 1080
+  SOCKSProxy : 127.0.0.1
+}''';
+      expect(SystemProxyService.parseMacScutil(macOutput), 'http://127.0.0.1:7890');
+      expect(
+        SystemProxyService.fromEnvironment(const {'all_proxy': 'socks5://127.0.0.1:1080'}),
+        'socks5://127.0.0.1:1080',
+      );
+      expect(SystemProxyService.fromEnvironment(const {}), isNull);
+    });
+
+    test('clipboard detects Pornhub / 91porn video pages', () {
+      const ph = 'https://cn.pornhub.com/view_video.php?viewkey=abc123';
+      const p91 = 'https://www.91porn.com/view_video.php?viewkey=k1';
+      expect(extractVideoUrlFromText('看 $ph'), ph);
+      expect(extractVideoUrlFromText(p91), p91);
+    });
     test('delegates to custom registered VideoSourceResolver', () async {
       final registry = WebVideoResolver(
         resolvers: [const _MockCustomResolver()],
@@ -436,6 +584,438 @@ CCTV-1,http://192.168.1.2/cctv1.m3u8
     });
   });
 
+  group('Porn91Resolver page decoding', () {
+    const resolver = Porn91Resolver();
+    const page = 'https://www.91porn.com/view_video.php?viewkey=9ff4f2be02ddd8c95cc9'
+        '&page=1&c=b9a6Z0rn4y7S10OA4YPgjWE0ZPLdMMofraWxY_C-&viewtype=basic&category=top';
+
+    test('matches 91porn video pages and extracts viewkey', () {
+      expect(resolver.canResolve(page), isTrue);
+      expect(Porn91Resolver.extractViewKey(page), '9ff4f2be02ddd8c95cc9');
+      expect(resolver.canResolve('https://www.91porn.com/index.php'), isFalse);
+      expect(resolver.summarize(page), '91porn · 9ff4f2be02');
+    });
+
+    test('extracts c token from listing html', () {
+      const listing =
+          '<a href="view_video.php?viewkey=abc123&c=TOKEN_xyz-1&viewtype=&category=">x</a>';
+      expect(Porn91Resolver.extractCToken(listing), 'TOKEN_xyz-1');
+    });
+
+    test('decodes strencode2 payload into source url and title', () {
+      const encoded =
+          '%3Csource%20src%3D%27https%3A%2F%2Fcdn.example%2Fv.mp4%3Fst%3Dabc%26e%3D1%27%20type%3D%27video%2Fmp4%27%3E';
+      const html = '<h4 class="login_register_header">Test Title</h4>'
+          '<script>document.write(strencode2("$encoded"))</script>';
+      expect(
+        Porn91Resolver.parseSourceUrl(html),
+        'https://cdn.example/v.mp4?st=abc&e=1',
+      );
+      expect(Porn91Resolver.parseTitle(html), 'Test Title');
+    });
+
+    test('accepts cookie store and hd page links', () {
+      final store = CookieStore.fromSources(
+        pasted: {'91porn.com': 'PHPSESSID=p1'},
+      );
+      final withCookies = Porn91Resolver(cookies: store);
+      expect(
+        withCookies.canResolve(
+          'https://www.91porn.com/view_video_hd.php?viewkey=abc123',
+        ),
+        isTrue,
+      );
+      expect(withCookies.cookies!.hasCookiesFor('91porn.com'), isTrue);
+    });
+  });
+
+  group('PornhubResolver page decoding', () {
+    const resolver = PornhubResolver();
+    const page =
+        'https://www.pornhub.com/view_video.php?viewkey=6a101445e0001';
+    const flashvarsHtml = '''
+<html><head>
+<meta property="og:title" content="Test &amp; Title" />
+<script>
+var flashvars_485493935 = {"video_title":"Test &amp; Title","mediaDefinitions":[
+{"height":"1080","format":"hls","videoUrl":"https://hv-h.phncdn.com/hls/1080/master.m3u8?h=1","quality":"1080"},
+{"height":"720","format":"hls","videoUrl":"https://hv-h.phncdn.com/hls/720/master.m3u8?h=2","quality":"720"},
+{"height":"240","format":"hls","videoUrl":"https://hv-h.phncdn.com/hls/240/master.m3u8?h=3","quality":"240"},
+{"height":"2160","width":"3840","format":"mp4","remote":"True","videoUrl":"https://www.pornhub.com/video/get_media?s=token&v=6a101445e0001","quality":"[]"}
+]};
+</script>
+</head><body></body></html>
+''';
+
+    test('matches Pornhub video/embed pages and extracts viewkey', () {
+      expect(resolver.canResolve(page), isTrue);
+      expect(PornhubResolver.extractViewKey(page), '6a101445e0001');
+      expect(
+        PornhubResolver.extractViewKey('https://www.pornhub.com/embed/abc123xyz'),
+        'abc123xyz',
+      );
+      expect(resolver.canResolve('https://www.pornhub.com/'), isFalse);
+      expect(resolver.canResolve('https://example.com/view_video.php?viewkey=x'), isFalse);
+      expect(resolver.summarize(page), 'Pornhub · 6a101445e0');
+    });
+
+    test('parses mediaDefinitions, remote entry and title', () {
+      final defs = PornhubResolver.parseMediaDefinitions(flashvarsHtml);
+      expect(defs, hasLength(4));
+      expect(
+        PornhubResolver.parseRemoteMediaUrl(defs),
+        'https://www.pornhub.com/video/get_media?s=token&v=6a101445e0001',
+      );
+      expect(PornhubResolver.parseTitle(flashvarsHtml), 'Test & Title');
+      expect(
+        PornhubResolver.parseTitle(
+          '<title>Another Title - Pornhub.com</title>',
+        ),
+        'Another Title',
+      );
+    });
+
+    test('picks direct MP4 by quality preference', () {
+      final items = [
+        {'format': 'mp4', 'height': 240, 'videoUrl': 'https://cdn/240.mp4'},
+        {'format': 'mp4', 'height': 480, 'videoUrl': 'https://cdn/480.mp4'},
+        {'format': 'mp4', 'height': 720, 'videoUrl': 'https://cdn/720.mp4'},
+        {'format': 'mp4', 'height': 1080, 'videoUrl': 'https://cdn/1080.mp4'},
+      ];
+      expect(
+        PornhubResolver.pickBestMp4Url(items, VideoQualityPreference.max),
+        'https://cdn/1080.mp4',
+      );
+      expect(
+        PornhubResolver.pickBestMp4Url(items, VideoQualityPreference.hd720),
+        'https://cdn/720.mp4',
+      );
+      expect(
+        PornhubResolver.pickBestMp4Url(items, VideoQualityPreference.sd480),
+        'https://cdn/480.mp4',
+      );
+      expect(
+        PornhubResolver.pickBestMp4Url(items, VideoQualityPreference.low144),
+        'https://cdn/240.mp4',
+      );
+    });
+
+    test('falls back to HLS ladder by quality preference', () {
+      final defs = PornhubResolver.parseMediaDefinitions(flashvarsHtml);
+      expect(
+        PornhubResolver.pickBestHlsUrl(defs, VideoQualityPreference.max),
+        'https://hv-h.phncdn.com/hls/1080/master.m3u8?h=1',
+      );
+      expect(
+        PornhubResolver.pickBestHlsUrl(defs, VideoQualityPreference.sd480),
+        'https://hv-h.phncdn.com/hls/240/master.m3u8?h=3',
+      );
+    });
+
+    test('merges page session cookies over stored cookies', () {
+      final session = PornhubResolver.parseSetCookiePairs([
+        'ua=f51bb; expires=Tue, 29 Dec 2026 07:08:46 GMT; path=/; domain=pornhub.com; secure',
+        'platform=pc; path=/',
+      ]);
+      expect(session['ua'], 'f51bb');
+      expect(session['platform'], 'pc');
+      expect(
+        PornhubResolver.mergeCookieHeader('ss=old; keep=1', session),
+        'ss=old; keep=1; ua=f51bb; platform=pc',
+      );
+      expect(PornhubResolver.mergeCookieHeader(null, {}), isNull);
+    });
+
+    test('registered in default resolver chain and honors quality setting', () {
+      expect(WebVideoResolver().canResolve(page), isTrue);
+      expect(WebVideoResolver().summarize(page), 'Pornhub · 6a101445e0');
+      final resolverWithPref = const PornhubResolver(
+        videoQuality: VideoQualityPreference.hd720,
+      );
+      expect(resolverWithPref.videoQuality, VideoQualityPreference.hd720);
+    });
+  });
+
+  group('CookieStore', () {
+    test('parses Netscape cookies and matches per browser rules', () {
+      const content = '# Netscape HTTP Cookie File\n'
+          '.bilibili.com\tTRUE\t/\tTRUE\t0\tSESSDATA\tabc%2Cdef\n'
+          '#HttpOnly_.91porn.com\tTRUE\t/\tFALSE\t0\tPHPSESSID\txyz\n'
+          'bilibili.com\tTRUE\t/video\tFALSE\t0\tvideoonly\tv0\n'
+          'bilibili.com\tTRUE\t/\tFALSE\t4102444800\tfresh\tv2\n'
+          'bilibili.com\tTRUE\t/\tFALSE\t1\tgone\tdead\n';
+      final now = DateTime.utc(2026, 12, 28);
+      final store = CookieStore.fromSources(fileContent: content, now: now);
+      expect(store.length, 4);
+
+      final videoUri =
+          Uri.parse('https://www.bilibili.com/video/BV1xx411c7mD');
+      final httpsHeader = store.headerFor(videoUri, now: now)!;
+      expect(httpsHeader, startsWith('videoonly=v0; '));
+      expect(httpsHeader, contains('SESSDATA=abc%2Cdef'));
+      expect(httpsHeader, contains('fresh=v2'));
+      expect(httpsHeader, isNot(contains('gone=')));
+
+      // Secure Cookie 不走 http；/video 路径 Cookie 不匹配根路径
+      expect(
+        store.headerFor(Uri.parse('http://www.bilibili.com/'), now: now),
+        'fresh=v2',
+      );
+      // 子域匹配与不同站隔离
+      expect(
+        store.headerFor(Uri.parse('https://www.91porn.com/index.php'), now: now),
+        'PHPSESSID=xyz',
+      );
+      expect(
+        store.headerFor(Uri.parse('https://example.com/'), now: now),
+        isNull,
+      );
+    });
+
+    test('parses pasted cookie strings and scopes them by domain', () {
+      final store = CookieStore.fromSources(
+        pasted: {
+          'bilibili.com': ' SESSDATA=s1; bili_jct=j1 ',
+          '.91porn.com': 'PHPSESSID=p1',
+        },
+      );
+      expect(
+        store.headerForUrl('https://api.bilibili.com/x/web-interface/nav'),
+        'SESSDATA=s1; bili_jct=j1',
+      );
+      expect(
+        store.headerForUrl('https://www.91porn.com/index.php'),
+        'PHPSESSID=p1',
+      );
+      expect(store.headerForUrl('https://example.com/'), isNull);
+      expect(store.hasCookiesFor('bilibili.com'), isTrue);
+    });
+
+    test('AppSettings round-trips cookie fields', () {
+      const settings = AppSettings(
+        cookieFilePath: r'C:\tmp\cookies.txt',
+        pastedCookies: {'bilibili.com': 'SESSDATA=x'},
+      );
+      final restored = AppSettings.fromJson(settings.toJson());
+      expect(restored.cookieFilePath, r'C:\tmp\cookies.txt');
+      expect(restored.pastedCookies['bilibili.com'], 'SESSDATA=x');
+      expect(
+        restored.copyWith(clearCookieFilePath: true).cookieFilePath,
+        isNull,
+      );
+      expect(CookieStore.hasAnySource(restored), isTrue);
+      expect(CookieStore.hasAnySource(const AppSettings()), isFalse);
+    });
+
+    test('Bilibili buildPlayUrlUrl differs for guest and logged-in', () {
+      const query = 'bvid=BV1xx411c7mD&cid=1';
+      final guest = BilibiliResolver.buildPlayUrlUrl(
+        query: query,
+        qn: 64,
+        loggedIn: false,
+      );
+      expect(guest, contains('qn=64'));
+      expect(guest, contains('platform=html5'));
+      final logged = BilibiliResolver.buildPlayUrlUrl(
+        query: query,
+        qn: 80,
+        loggedIn: true,
+      );
+      expect(logged, contains('qn=80'));
+      expect(logged, contains('platform=pc'));
+    });
+
+    test('exports Netscape cookies.txt and filters by domain', () {
+      final store = CookieStore.fromSources(
+        pasted: {
+          'bilibili.com': 'SESSDATA=s1; bili_jct=j1',
+          '.91porn.com': 'PHPSESSID=p1',
+        },
+      );
+      final exported = CookieTransfer.exportNetscape(store);
+      expect(exported, startsWith('# Netscape HTTP Cookie File'));
+      expect(
+        exported,
+        contains('.bilibili.com\tTRUE\t/\tFALSE\t0\tSESSDATA\ts1'),
+      );
+      expect(
+        exported,
+        contains('.91porn.com\tTRUE\t/\tFALSE\t0\tPHPSESSID\tp1'),
+      );
+      // 导出后可被重新解析且条数一致
+      expect(CookieStore.parseNetscape(exported).length, store.length);
+
+      final biliOnly =
+          CookieTransfer.exportNetscape(store, domain: 'bilibili.com');
+      expect(biliOnly, contains('SESSDATA\ts1'));
+      expect(biliOnly, isNot(contains('PHPSESSID')));
+    });
+
+    test('parses clipboard cookie formats and detects domains', () {
+      expect(
+        CookieTransfer.looksLikeNetscape(
+          '# Netscape HTTP Cookie File\n'
+          '.bilibili.com\tTRUE\t/\tFALSE\t0\tSESSDATA\tabc\n',
+        ),
+        isTrue,
+      );
+      expect(
+        CookieTransfer.looksLikeNetscape('SESSDATA=abc; bili_jct=def'),
+        isFalse,
+      );
+
+      expect(
+        CookieTransfer.normalizeCookieInput(
+          'Cookie: SESSDATA=abc; bili_jct=def',
+        ),
+        'SESSDATA=abc; bili_jct=def',
+      );
+      expect(
+        CookieTransfer.normalizeCookieInput(
+          "curl 'https://example.com' -H 'Cookie: a=1; b=2'",
+        ),
+        'a=1; b=2',
+      );
+      expect(
+        CookieTransfer.detectDomainForCookie('SESSDATA=abc; bili_jct=def'),
+        'bilibili.com',
+      );
+      expect(
+        CookieTransfer.detectDomainForCookie(
+          'PHPSESSID=p',
+          rawText: 'https://www.91porn.com/',
+        ),
+        '91porn.com',
+      );
+      expect(
+        CookieTransfer.detectDomainForCookie('accessAgeDisclaimerPH=1'),
+        'pornhub.com',
+      );
+      expect(CookieTransfer.detectDomainForCookie('foo=bar'), isNull);
+    });
+  });
+
+  testWidgets('CookieSettingsSection exposes cross-platform actions', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 700);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(child: CookieSettingsSection()),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('登录凭证（Cookies，全端通用）'), findsOneWidget);
+    expect(find.byKey(const Key('cookie-import-button')), findsOneWidget);
+    expect(find.byKey(const Key('cookie-paste-button')), findsOneWidget);
+    expect(find.byKey(const Key('cookie-clipboard-button')), findsOneWidget);
+    expect(find.byKey(const Key('cookie-export-button')), findsOneWidget);
+    expect(find.byKey(const Key('cookie-bili-login-button')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('cookie-paste-button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextField).at(1),
+      'SESSDATA=abc; bili_jct=def',
+    );
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('粘贴：bilibili.com'), findsOneWidget);
+    expect(find.byKey(const Key('cookie-clear-button')), findsOneWidget);
+  });
+
+  testWidgets('PastedCookieDialog quick chips switch domain and saved cookie', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 700);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: PastedCookieDialog(
+            existing: {
+              'bilibili.com': 'SESSDATA=old',
+              'pornhub.com': 'sessid=p',
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('pasted-cookie-domain-chip-bilibili.com')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('pasted-cookie-domain-chip-91porn.com')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('pasted-cookie-domain-chip-pornhub.com')),
+      findsOneWidget,
+    );
+
+    await tester.tap(
+      find.byKey(const Key('pasted-cookie-domain-chip-pornhub.com')),
+    );
+    await tester.pumpAndSettle();
+    final fields = tester.widgetList<TextField>(find.byType(TextField)).toList();
+    expect(fields[0].controller!.text, 'pornhub.com');
+    expect(fields[1].controller!.text, 'sessid=p');
+  });
+
+  testWidgets('SupportedSourcesCard lists current source statuses', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(child: SupportedSourcesCard()),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('支持视频源（当前状态）'), findsOneWidget);
+    expect(
+      find.byKey(const Key('supported-sources-refresh-button')),
+      findsOneWidget,
+    );
+    expect(find.text('B站视频'), findsOneWidget);
+    expect(find.text('91porn'), findsOneWidget);
+    expect(find.text('Pornhub'), findsOneWidget);
+    expect(find.text('Cobalt 远程解析'), findsOneWidget);
+    expect(find.text('yt-dlp（仅桌面端）'), findsOneWidget);
+    expect(find.text('IPTV / M3U 订阅'), findsOneWidget);
+    expect(find.textContaining('共 13 项'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const Key('supported-sources-refresh-button')),
+    );
+    await tester.pump();
+    expect(find.text('请先配置 Cobalt 服务地址与 Api-Key'), findsOneWidget);
+  });
+
   group('StorageService', () {
     test('persists and restores AppSettings and SavedSessionSnapshot', () async {
       final storage = StorageService();
@@ -640,6 +1220,8 @@ CCTV-1,http://192.168.1.2/cctv1.m3u8
     expect(find.text('开源视频源解析引擎'), findsOneWidget);
 
     await tester.scrollUntilVisible(find.text('添加常用源'), 200);
+    await tester.ensureVisible(find.text('添加常用源'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('添加常用源'));
     await tester.pumpAndSettle();
     expect(find.text('添加常用视频源'), findsOneWidget);

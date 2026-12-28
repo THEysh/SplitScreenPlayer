@@ -6,13 +6,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:split_screen_player/app.dart';
+import 'package:split_screen_player/core/models/app_settings.dart';
 import 'package:split_screen_player/core/models/media_item.dart';
+import 'package:split_screen_player/core/models/video_quality.dart';
 import 'package:split_screen_player/core/services/m3u_parser.dart';
+import 'package:split_screen_player/core/services/resolvers/bilibili_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/cobalt_api_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/video_source_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/yt_dlp_resolver.dart';
 import 'package:split_screen_player/core/services/web_video_resolver.dart';
 import 'package:split_screen_player/core/utils/video_url_detector.dart';
+import 'package:split_screen_player/features/settings/video_quality_tile.dart';
 import 'package:split_screen_player/providers/download_provider.dart';
 import 'package:split_screen_player/providers/iptv_provider.dart';
 import 'package:split_screen_player/providers/layout_provider.dart';
@@ -436,10 +440,11 @@ CCTV-5+,http://192.168.1.10/live/cctv5p
       await tester.tap(find.byTooltip('设置与常用视频源'));
       await tester.pumpAndSettle();
 
-      await tester.scrollUntilVisible(find.text('配置'), 200);
-      await tester.ensureVisible(find.text('配置'));
+      final cobaltConfigButton = find.byKey(const Key('cobalt-config-button'));
+      await tester.scrollUntilVisible(cobaltConfigButton, 200);
+      await tester.ensureVisible(cobaltConfigButton);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('配置'));
+      await tester.tap(cobaltConfigButton);
       await tester.pumpAndSettle();
 
       // 输入本地模拟 Cobalt 地址并测试连接
@@ -546,6 +551,148 @@ CCTV-5+,http://192.168.1.10/live/cctv5p
       final restored = MediaItem.fromJson(live.toJson());
       expect(restored.isLive, isTrue);
       expect(restored, live);
+    });
+  });
+
+  group('E2E-6: 清晰度上限设置 + Cobalt 质量参数与错误码中文化', () {
+    test('VideoQualityPreference 枚举值、默认与解析', () {
+      expect(VideoQualityPreference.fromId(null), VideoQualityPreference.max);
+      expect(VideoQualityPreference.fromId('unknown'), VideoQualityPreference.max);
+      expect(
+        VideoQualityPreference.fromId('2160'),
+        VideoQualityPreference.uhd2160,
+      );
+      expect(VideoQualityPreference.fhd1080.cobaltValue, '1080');
+      expect(VideoQualityPreference.max.maxHeight, isNull);
+    });
+
+    test('AppSettings 清晰度往返持久化且旧数据默认最高可用', () {
+      expect(
+        AppSettings.fromJson(const {}).videoQuality,
+        VideoQualityPreference.max,
+      );
+      final settings = const AppSettings().copyWith(
+        videoQuality: VideoQualityPreference.hd720,
+      );
+      expect(settings.toJson()['videoQuality'], '720');
+      final restored = AppSettings.fromJson(settings.toJson());
+      expect(restored.videoQuality, VideoQualityPreference.hd720);
+    });
+
+    test('Cobalt 请求体按设置携带 videoQuality（默认 max）', () {
+      const maxResolver = CobaltApiResolver(apiUrl: 'https://example.test');
+      expect(maxResolver.buildRequestBody(' https://youtu.be/x '), {
+        'url': 'https://youtu.be/x',
+        'videoQuality': 'max',
+        'filenameStyle': 'basic',
+      });
+      const uhdResolver = CobaltApiResolver(
+        apiUrl: 'https://example.test',
+        videoQuality: VideoQualityPreference.uhd2160,
+      );
+      expect(
+        uhdResolver.buildRequestBody('https://youtu.be/x')['videoQuality'],
+        '2160',
+      );
+    });
+
+    test('Cobalt 错误码映射为可读中文提示并保留原始码', () {
+      expect(
+        () => CobaltApiResolver.parseResponse(
+          {
+            'status': 'error',
+            'error': {'code': 'error.api.auth.key.missing'},
+          },
+          fallbackTitle: 'x',
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('API Key'), contains('error.api.auth.key.missing')),
+          ),
+        ),
+      );
+      expect(
+        () => CobaltApiResolver.parseResponse(
+          {
+            'status': 'error',
+            'error': {'code': 'error.api.fetch.empty'},
+          },
+          fallbackTitle: 'x',
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('未获取到'),
+          ),
+        ),
+      );
+    });
+
+    test('Cobalt tunnel 响应解析出可播放地址与文件名标题', () {
+      final media = CobaltApiResolver.parseResponse(
+        {
+          'status': 'tunnel',
+          'url': 'https://cobalt.example/tunnel?id=1',
+          'filename': 'Rick Astley - Never Gonna Give You Up (1080p, h264).mp4',
+        },
+        fallbackTitle: 'fallback',
+      );
+      expect(media.url, 'https://cobalt.example/tunnel?id=1');
+      expect(media.title, contains('1080p'));
+    });
+
+    test('Bilibili 清晰度阶梯遵循设置上限', () {
+      expect(
+        BilibiliResolver.qualityLadderFor(
+          VideoQualityPreference.max,
+          loggedIn: true,
+        ),
+        [80, 64, 32, 16],
+      );
+      expect(
+        BilibiliResolver.qualityLadderFor(
+          VideoQualityPreference.hd720,
+          loggedIn: true,
+        ),
+        [64, 32, 16],
+      );
+      expect(
+        BilibiliResolver.qualityLadderFor(
+          VideoQualityPreference.sd480,
+          loggedIn: false,
+        ),
+        [32, 16],
+      );
+      expect(
+        BilibiliResolver.qualityLadderFor(
+          VideoQualityPreference.low144,
+          loggedIn: false,
+        ),
+        [16],
+      );
+    });
+
+    testWidgets('清晰度设置弹窗可切换并回显', (tester) async {
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(body: VideoQualityTile()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('当前：最高可用'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('video-quality-config-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('视频清晰度上限'), findsWidgets);
+
+      await tester.tap(find.byKey(const Key('video-quality-option-720')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('当前：720p'), findsOneWidget);
     });
   });
 }

@@ -1,8 +1,12 @@
 import 'platform_actions_service.dart';
+import 'cookie_store.dart';
+import '../models/video_quality.dart';
 import 'resolvers/bilibili_live_resolver.dart';
 import 'resolvers/bilibili_resolver.dart';
 import 'resolvers/cobalt_api_resolver.dart';
 import 'resolvers/huya_live_resolver.dart';
+import 'resolvers/porn91_resolver.dart';
+import 'resolvers/pornhub_resolver.dart';
 import 'resolvers/twitter_resolver.dart';
 import 'resolvers/video_source_resolver.dart';
 import 'resolvers/youtube_resolver.dart';
@@ -25,6 +29,8 @@ class WebVideoResolver {
                 HuyaLiveResolver(),
                 TwitterResolver(),
                 YouTubeResolver(),
+                Porn91Resolver(),
+                PornhubResolver(),
               ],
         ),
         _fallbackResolvers = List<VideoSourceResolver>.unmodifiable(
@@ -37,15 +43,48 @@ class WebVideoResolver {
     String? ytDlpPath,
     String? cobaltApiUrl,
     String? cobaltApiKey,
+    VideoQualityPreference videoQuality = VideoQualityPreference.max,
     bool preferOpenSourceResolvers = false,
+    String? proxy,
+    bool followSystemProxy = true,
+    String? ytDlpCookies,
+    CookieStore? cookies,
   }) {
     final fallbacks = <VideoSourceResolver>[
       if (enableYtDlp && PlatformActionsService.isDesktop)
-        YtDlpResolver(executablePath: ytDlpPath),
+        YtDlpResolver(
+          executablePath: ytDlpPath,
+          proxy: proxy,
+          followSystemProxy: followSystemProxy,
+          cookies: ytDlpCookies,
+        ),
       if (cobaltApiUrl != null && cobaltApiUrl.trim().isNotEmpty)
-        CobaltApiResolver(apiUrl: cobaltApiUrl, apiKey: cobaltApiKey),
+        CobaltApiResolver(
+          apiUrl: cobaltApiUrl,
+          apiKey: cobaltApiKey,
+          videoQuality: videoQuality,
+        ),
+    ];
+    final builtins = <VideoSourceResolver>[
+      const BilibiliLiveResolver(),
+      const HuyaLiveResolver(),
+      const TwitterResolver(),
+      const YouTubeResolver(),
+      BilibiliResolver(cookies: cookies, videoQuality: videoQuality),
+      PornhubResolver(
+        proxy: proxy,
+        followSystemProxy: followSystemProxy,
+        cookies: cookies,
+        videoQuality: videoQuality,
+      ),
+      Porn91Resolver(
+        proxy: proxy,
+        followSystemProxy: followSystemProxy,
+        cookies: cookies,
+      ),
     ];
     return WebVideoResolver(
+      resolvers: builtins,
       fallbackResolvers: fallbacks,
       preferFallback: preferOpenSourceResolvers && fallbacks.isNotEmpty,
     );

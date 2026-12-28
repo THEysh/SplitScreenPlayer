@@ -1,3 +1,4 @@
+import '../../models/video_quality.dart';
 import 'video_source_resolver.dart';
 
 /// 开源 Cobalt 远程解析网关插件（兼容 imputnet/cobalt v10/v11 JSON API）
@@ -6,10 +7,13 @@ class CobaltApiResolver implements VideoSourceResolver {
   const CobaltApiResolver({
     required this.apiUrl,
     this.apiKey,
+    this.videoQuality = VideoQualityPreference.max,
   });
 
   final String apiUrl;
   final String? apiKey;
+  /// 视频清晰度上限（默认 max = 请求站点最高可用画质）
+  final VideoQualityPreference videoQuality;
 
   bool get isConfigured => apiUrl.trim().isNotEmpty;
 
@@ -49,16 +53,19 @@ class CobaltApiResolver implements VideoSourceResolver {
     final json = await ResolverHttpHelper.postJson(
       '$_normalizedEndpoint/',
       headers: headers,
-      body: {
-        'url': rawUrl.trim(),
-        'videoQuality': '1080',
-        'filenameStyle': 'basic',
-      },
-      timeout: const Duration(seconds: 20),
+      body: buildRequestBody(rawUrl),
+      timeout: const Duration(seconds: 30),
     );
 
     return parseResponse(json, fallbackTitle: rawUrl.trim());
   }
+
+  /// 构造 Cobalt POST 请求体（纯函数便于单测）
+  Map<String, dynamic> buildRequestBody(String rawUrl) => {
+        'url': rawUrl.trim(),
+        'videoQuality': videoQuality.cobaltValue,
+        'filenameStyle': 'basic',
+      };
 
   /// 解析 Cobalt JSON 响应（兼容 tunnel / redirect / picker / error，纯函数便于单元测试）
   static ResolvedMedia parseResponse(
@@ -71,7 +78,7 @@ class CobaltApiResolver implements VideoSourceResolver {
       final code = errObj is Map<String, dynamic>
           ? (errObj['code'] as String? ?? '未知错误')
           : '未知错误';
-      throw FormatException('Cobalt 返回错误：$code');
+      throw FormatException(describeErrorCode(code));
     }
 
     if (status == 'tunnel' || status == 'redirect' || status == 'stream') {
@@ -137,6 +144,30 @@ class CobaltApiResolver implements VideoSourceResolver {
     throw FormatException('Cobalt 未返回可播放视频流（status: ${status ?? 'unknown'}）');
   }
 
+  /// 将 Cobalt 机器错误码翻译为可读中文提示（保留原始错误码便于排查）
+  static String describeErrorCode(String code) {
+    final lower = code.toLowerCase();
+    String? mapped;
+    if (lower.contains('auth')) {
+      mapped = 'Cobalt API Key 缺失或无效：请在设置中填写服务端 Api-Key';
+    } else if (lower.contains('fetch.empty')) {
+      mapped = 'Cobalt 未获取到视频流（该站点可能需要登录 Cookie 或触发了站点风控）';
+    } else if (lower.contains('link.unsupported')) {
+      mapped = '该站点不受 Cobalt 支持';
+    } else if (lower.contains('link.invalid')) {
+      mapped = '链接无效或不受支持';
+    } else if (lower.contains('rate') || lower.contains('limit')) {
+      mapped = 'Cobalt 请求过于频繁（限流），请稍后再试';
+    } else if (lower.contains('timeout')) {
+      mapped = 'Cobalt 上游站点请求超时';
+    } else if (lower.contains('unavailable')) {
+      mapped = '视频在当前地区不可用';
+    } else if (lower.contains('content.video')) {
+      mapped = '视频无法获取（可能已删除、私密或地区受限）';
+    }
+    return mapped != null ? '$mapped（$code）' : 'Cobalt 返回错误：$code';
+  }
+
   /// 测试远程 Cobalt 实例连通性，返回服务版本或报错信息
   static Future<({bool ok, String message})> testConnection({
     required String apiUrl,
@@ -164,7 +195,11 @@ class CobaltApiResolver implements VideoSourceResolver {
       final cobalt = info['cobalt'];
       if (cobalt is Map<String, dynamic>) {
         final version = cobalt['version'] as String? ?? 'unknown';
-        return (ok: true, message: '连接成功 · Cobalt v$version');
+        final turnstile = (cobalt['turnstileSitekey'] as String?)?.trim();
+        final note = (turnstile != null && turnstile.isNotEmpty)
+            ? '（实例启用了 Turnstile 人机验证，App 直连会被拒绝）'
+            : '';
+        return (ok: true, message: '连接成功 · Cobalt v$version$note');
       }
       return (ok: true, message: '连接成功（服务在线）');
     } catch (e) {

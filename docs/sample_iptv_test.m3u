@@ -1,0 +1,17 @@
+#EXTM3U
+#EXTINF:-1 group-title="HLS流媒体",Mux Big Buck Bunny (HLS 多码率)
+https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
+#EXTINF:-1 group-title="HLS流媒体",Mux PTS Shift (HLS)
+https://test-streams.mux.dev/pts_shift/master.m3u8
+#EXTINF:-1 group-title="HLS流媒体",Apple BipBop 16:9 (HLS)
+https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8
+#EXTINF:-1 group-title="HLS流媒体",Apple BipBop fMP4 (多轨字幕测试)
+https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8
+#EXTINF:-1 group-title="动画测试",Sintel 预告片 (MP4)
+https://media.w3.org/2010/05/sintel/trailer.mp4
+#EXTINF:-1 group-title="动画测试",Big Buck Bunny 短片 (MP4)
+https://www.w3schools.com/html/mov_bbb.mp4
+#EXTINF:-1 group-title="实景短片",海洋实景 Oceans (MP4)
+https://vjs.zencdn.net/v/oceans.mp4
+#EXTINF:-1 group-title="实景短片",花朵延时摄影 Flower (MP4)
+https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4

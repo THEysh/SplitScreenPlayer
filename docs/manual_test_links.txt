@@ -1,0 +1,101 @@
+====================================================================
+SplitScreenPlayer Windows 人工测试链接合集 (v1.1.0)
+说明：直接复制任意一行 URL，切回 SplitScreenPlayer 即可触发顶部「剪贴板一键入窗」
+      或在窗口点击「网络 URL / 收藏」粘贴播放；部分海外链接需本机代理环境。
+====================================================================
+
+【一、公开 MP4 直链（本机已实测 200 OK · 适合多路同播、倍速、截图、离线下载测试）】
+# Sintel 预告片 (MP4)
+https://media.w3.org/2010/05/sintel/trailer.mp4
+
+# 海洋实景 (MP4)
+https://vjs.zencdn.net/v/oceans.mp4
+
+# Big Buck Bunny 短片 (MP4)
+https://www.w3schools.com/html/mov_bbb.mp4
+
+# 花朵延时摄影 (MP4)
+https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4
+
+
+【二、公开 HLS (.m3u8) 流媒体（本机已实测 200 OK · 适合流式解码与多画质自适应测试）】
+# Mux 官方多码率 HLS 测试流 (Big Buck Bunny)
+https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
+
+# Mux 官方 PTS Shift HLS 测试流
+https://test-streams.mux.dev/pts_shift/master.m3u8
+
+# Apple 官方 16:9 BipBop HLS 测试流
+https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8
+
+# Apple 官方 fMP4 高级 HLS 测试流（含多音轨/字幕轨，适合测字幕切换）
+https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8
+
+
+【三、B站视频（内置快速直连解析 · 支持直接播放 & 底栏流式下载 & 自动提取标题）】
+# 经典 MV (BV1GJ411x7h7，已实测可播)
+https://www.bilibili.com/video/BV1GJ411x7h7
+
+# 官方/热门公开视频测试 2
+https://www.bilibili.com/video/BV1xx411c7mD
+
+# 官方/热门公开视频测试 3
+https://www.bilibili.com/video/BV1uv411q7Mv
+
+# 分 P 视频测试（测试 P2 参数解析）
+https://www.bilibili.com/video/BV1GJ411x7h7?p=1
+
+
+【四、B站直播间（内置解析 · 测试红色「LIVE 直播中」徽章、刷新重连与防误下载拦截）】
+# 当前实测在线直播间（BLS 官方活动房）
+https://live.bilibili.com/5440
+
+# 英雄联盟官方赛事直播间（若未开播可顺带测「当前未开播」友好报错提示）
+https://live.bilibili.com/6
+
+# 哔哩哔哩英雄联盟二台 / 热门常驻房
+https://live.bilibili.com/7734200
+https://live.bilibili.com/21452505
+
+
+【五、本机 yt-dlp 兜底测试（需设置页显示「已就绪：yt-dlp 2026.12.12」）】
+# --- 国内直播平台（走本机 yt-dlp 解析）---
+# 虎牙热门直播间（如遇该房间下播，可替换为虎牙首页任意在线房间号）
+https://www.huya.com/lpl
+https://www.huya.com/660000
+
+# 斗鱼热门直播间（如遇下播可换斗鱼首页任意在线房间号）
+https://www.douyu.com/288016
+https://www.douyu.com/9999
+
+# --- 海外平台（需本机代理 / 或通过挂代理的 Cobalt 网关）---
+# YouTube 点播（内置 youtube_explode_dart + yt-dlp 双保险）
+https://www.youtube.com/watch?v=jNQXAC9IVRw
+https://youtu.be/aqz-KE-bpKQ
+
+# YouTube 24小时直播（Lofi Girl，测试 LIVE 徽章）
+https://www.youtube.com/watch?v=jfKfPfyJRdk
+
+# Twitter / X 公开视频推文（内置 FxTwitter/VxTwitter + yt-dlp 双保险）
+https://x.com/NASA/status/1777406782716457219
+
+# Twitch 直播（走 yt-dlp 兜底）
+https://www.twitch.tv/monstercat
+
+
+【六、局域网 / IPTV / M3U 专项测试】
+# 1. 本地 M3U 多选一键填窗测试：
+#    点击顶部电视图标 -> 「本地 M3U」 -> 选择本仓库内的 docs/sample_iptv_test.m3u
+#    可测试分组筛选（动画测试 / HLS流媒体 / 实景短片）、搜索、勾选 4 路一键填满 2x2 网格！
+#
+# 2. 局域网无后缀直链防误拦测试（确认不会被 yt-dlp 误拦截）：
+#    将下方地址替换为你的 Jellyfin / NAS 流地址测试：
+#    http://192.168.1.178:44881/api/jf/stream/<itemId>/video.mkv?pt=<token>
+
+
+【七、异常与边界路径测试（验证不会崩溃且给出清晰中文提示）】
+# 普通非视频网页（剪贴板应自动忽略，不弹出顶部识别条）
+https://github.com/THEysh/SplitScreenPlayer
+
+# 无效链接（手动粘贴到 URL 输入框应报错并可点重试/关闭，不影响其他窗口继续播放）
+https://example.com/not-a-real-video-404.mp4

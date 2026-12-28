@@ -5,6 +5,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import 'platform_actions_service.dart';
+import 'resolvers/video_source_resolver.dart';
 
 /// 单个常驻播放器槽位实例（Player + VideoController 绑定）
 class PlayerSlotInstance {
@@ -27,7 +28,29 @@ class PlayerPoolService {
 
   final Map<int, PlayerSlotInstance> _instances = {};
 
+  /// 当前生效的 libmpv HTTP 代理（null 表示直连 / 跟随 http_proxy 环境变量）
+  String? _httpProxy;
+
   bool get _isMobile => PlatformActionsService.isMobile;
+
+  /// 更新所有播放器（含后续新建）的 mpv `http-proxy` 属性；
+  /// 非 http:// 协议（如 socks5）libmpv 不支持，自动忽略
+  void setHttpProxy(String? proxy) {
+    final effective =
+        ResolverHttpHelper.isHttpProxy(proxy) ? proxy!.trim() : null;
+    if (effective == _httpProxy) return;
+    _httpProxy = effective;
+    for (final instance in _instances.values) {
+      _applyHttpProxy(instance.player);
+    }
+  }
+
+  void _applyHttpProxy(Player player) {
+    final platform = player.platform;
+    if (platform is NativePlayer) {
+      platform.setProperty('http-proxy', _httpProxy ?? '');
+    }
+  }
 
   /// 按需获取或创建指定槽位的播放器实例（针对 iOS / Android / 桌面分别调优硬解与渲染）
   PlayerSlotInstance ensureSlot(int slotId) {
@@ -73,15 +96,20 @@ class PlayerPoolService {
           platform.setProperty('hwdec', 'auto-safe');
           platform.setProperty('hwdec-codecs', 'all');
           platform.setProperty('framedrop', 'vo');
+          // 桌面端放宽预读缓存（默认仅 10s），给 HLS / 渐进 MP4 更高的抗抖动余量
+          platform.setProperty('cache-secs', '30');
         }
         platform.setProperty('video-sync', 'audio');
         // 兼容 Jellyfin / HTTP 1.0 Connection: close 直链，避免大文件 MKV 断流与文件缓存警告
         platform.setProperty('cache', 'yes');
         platform.setProperty('network-timeout', '15');
+        // reconnect* 是 libavformat 协议层选项，须放在 stream-lavf-o；
+        // 之前写在 demuxer-lavf-o 里不会作用于 HTTP 连接。
         platform.setProperty(
-          'demuxer-lavf-o',
+          'stream-lavf-o',
           'reconnect=1,reconnect_streamed=1,reconnect_delay_max=3,multiple_requests=0',
         );
+        if (_httpProxy != null) _applyHttpProxy(player);
       }
 
       final controller = VideoController(

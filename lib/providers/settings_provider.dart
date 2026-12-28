@@ -4,17 +4,45 @@ import '../core/models/app_settings.dart';
 import '../core/models/app_update_info.dart';
 import '../core/models/layout_state.dart';
 import '../core/models/media_item.dart';
+import '../core/models/video_quality.dart';
 import '../core/services/media_picker_service.dart';
+import '../core/services/cookie_store.dart';
 import '../core/services/player_pool_service.dart';
+import '../core/services/resolvers/video_source_resolver.dart';
 import '../core/services/storage_service.dart';
+import '../core/services/system_proxy_service.dart';
 import '../core/services/web_video_resolver.dart';
 
-/// 全局常驻播放器池
+/// 全局常驻播放器池（代理配置变更时就地更新 mpv 属性，不重建播放器实例）
 final playerPoolProvider = Provider<PlayerPoolService>((ref) {
   final pool = PlayerPoolService();
+  ref.listen(
+    settingsProvider.select(
+      (s) => (manual: s.networkProxy, followSystem: s.followSystemProxy),
+    ),
+    (_, next) async {
+      pool.setHttpProxy(
+        await SystemProxyService.resolveEffective(
+          manualProxy: next.manual,
+          followSystem: next.followSystem,
+        ),
+      );
+    },
+    fireImmediately: true,
+  );
   ref.onDispose(pool.disposeAll);
   return pool;
 });
+
+/// 开流前刷新播放器代理（系统代理可能在运行中被 Clash / v2rayN 开关）
+Future<void> refreshPlayerProxy(Ref ref) async {
+  final settings = ref.read(settingsProvider);
+  final proxy = await SystemProxyService.resolveEffective(
+    manualProxy: settings.networkProxy,
+    followSystem: settings.followSystemProxy,
+  );
+  ref.read(playerPoolProvider).setHttpProxy(proxy);
+}
 
 /// 媒体选择器服务
 final mediaPickerProvider = Provider<MediaPickerService>((ref) {
@@ -30,7 +58,13 @@ final webVideoResolverProvider = Provider<WebVideoResolver>((ref) {
         ytDlpPath: s.ytDlpPath,
         cobaltApiUrl: s.cobaltApiUrl,
         cobaltApiKey: s.cobaltApiKey,
+        videoQuality: s.videoQuality,
         preferOpenSourceResolvers: s.preferOpenSourceResolvers,
+        networkProxy: s.networkProxy,
+        followSystemProxy: s.followSystemProxy,
+        ytDlpCookies: s.ytDlpCookies,
+        cookieFilePath: s.cookieFilePath,
+        pastedCookies: s.pastedCookies,
       ),
     ),
   );
@@ -39,7 +73,16 @@ final webVideoResolverProvider = Provider<WebVideoResolver>((ref) {
     ytDlpPath: cfg.ytDlpPath,
     cobaltApiUrl: cfg.cobaltApiUrl,
     cobaltApiKey: cfg.cobaltApiKey,
+    videoQuality: cfg.videoQuality,
     preferOpenSourceResolvers: cfg.preferOpenSourceResolvers,
+    proxy: cfg.networkProxy,
+    followSystemProxy: cfg.followSystemProxy,
+    ytDlpCookies: cfg.ytDlpCookies,
+    cookies: CookieStore.fromSources(
+      filePath: cfg.cookieFilePath,
+      fallbackYtDlpCookies: cfg.ytDlpCookies,
+      pasted: cfg.pastedCookies,
+    ),
   );
 });
 
@@ -190,6 +233,82 @@ class SettingsNotifier extends Notifier<AppSettings> {
 
   Future<void> setPreferOpenSourceResolvers(bool prefer) async {
     state = state.copyWith(preferOpenSourceResolvers: prefer);
+    await _storage.saveSettings(state);
+  }
+
+  /// 设置全局视频清晰度上限（默认 max = 最高可用）
+  Future<void> setVideoQuality(VideoQualityPreference quality) async {
+    if (state.videoQuality == quality) return;
+    state = state.copyWith(videoQuality: quality);
+    await _storage.saveSettings(state);
+  }
+
+  /// 设置网络代理（留空清除）；返回 false 表示格式非法未保存
+  Future<bool> setNetworkProxy(String? proxy) async {
+    final trimmed = proxy?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      state = state.copyWith(clearNetworkProxy: true);
+      await _storage.saveSettings(state);
+      return true;
+    }
+    final normalized = ResolverHttpHelper.normalizeProxy(trimmed);
+    if (normalized == null) return false;
+    state = state.copyWith(networkProxy: normalized);
+    await _storage.saveSettings(state);
+    return true;
+  }
+
+  Future<void> setFollowSystemProxy(bool follow) async {
+    state = state.copyWith(followSystemProxy: follow);
+    await _storage.saveSettings(state);
+  }
+
+  Future<void> setYtDlpCookies(String? cookies) async {
+    final trimmed = cookies?.trim();
+    state = (trimmed == null || trimmed.isEmpty)
+        ? state.copyWith(clearYtDlpCookies: true)
+        : state.copyWith(ytDlpCookies: trimmed);
+    await _storage.saveSettings(state);
+  }
+
+  Future<void> setCookieFilePath(String? path) async {
+    final trimmed = path?.trim();
+    state = (trimmed == null || trimmed.isEmpty)
+        ? state.copyWith(clearCookieFilePath: true)
+        : state.copyWith(cookieFilePath: trimmed);
+    await _storage.saveSettings(state);
+  }
+
+  /// 新增 / 修改某个站点的粘贴 Cookie（domain 如 bilibili.com，raw 如 SESSDATA=...; bili_jct=...）
+  Future<void> setPastedCookie(String domain, String rawCookie) async {
+    final normalized = domain
+        .trim()
+        .toLowerCase()
+        .replaceFirst(RegExp(r'^\.+'), '');
+    final raw = rawCookie.trim();
+    if (normalized.isEmpty || raw.isEmpty) return;
+    final next = Map<String, String>.from(state.pastedCookies);
+    next[normalized] = raw;
+    state = state.copyWith(pastedCookies: Map<String, String>.unmodifiable(next));
+    await _storage.saveSettings(state);
+  }
+
+  Future<void> removePastedCookie(String domain) async {
+    final normalized = domain
+        .trim()
+        .toLowerCase()
+        .replaceFirst(RegExp(r'^\.+'), '');
+    if (!state.pastedCookies.containsKey(normalized)) return;
+    final next = Map<String, String>.from(state.pastedCookies)..remove(normalized);
+    state = state.copyWith(pastedCookies: Map<String, String>.unmodifiable(next));
+    await _storage.saveSettings(state);
+  }
+
+  Future<void> clearCookies() async {
+    state = state.copyWith(
+      clearCookieFilePath: true,
+      pastedCookies: const {},
+    );
     await _storage.saveSettings(state);
   }
 

@@ -62,6 +62,10 @@ String? extractVideoUrlFromText(String? rawText) {
     'xhslink.com',
     'tiktok.com',
     'vimeo.com',
+    'pornhub.com',
+    'pornhub.net',
+    'pornhub.org',
+    '91porn.com',
   ];
   final isKnownVideoSite = knownVideoHosts.any(
     (domain) => host == domain || host.endsWith('.$domain'),

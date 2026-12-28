@@ -536,6 +536,9 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
     bool activateSlot = true,
   }) async {
     final generation = _bumpGeneration(slotId);
+    // 开流前刷新播放器代理：系统代理可能刚被 Clash / v2rayN 开关，且探测结果有短缓存
+    await refreshPlayerProxy(ref);
+    if (_openGeneration[slotId] != generation) return;
     final item = playlist[index];
     final instance = _pool.ensureSlot(slotId);
     _bindPlayerStreamsIfNeeded(slotId, instance);

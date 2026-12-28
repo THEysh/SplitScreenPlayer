@@ -3,6 +3,7 @@ import 'grid_cell_spec.dart';
 import 'layout_state.dart';
 import 'media_item.dart';
 import 'slot_state.dart';
+import 'video_quality.dart';
 
 /// 用户保存的自定义自由网格模板
 class SavedGridTemplate {
@@ -67,7 +68,13 @@ class AppSettings {
     this.ytDlpPath,
     this.cobaltApiUrl,
     this.cobaltApiKey,
+    this.videoQuality = VideoQualityPreference.max,
     this.preferOpenSourceResolvers = false,
+    this.networkProxy,
+    this.followSystemProxy = true,
+    this.ytDlpCookies,
+    this.cookieFilePath,
+    this.pastedCookies = const {},
     this.updateMirrorBaseUrl = AppUpdateConfig.defaultMirrorBaseUrl,
     this.updateProbeTimeoutMs = 3500,
     this.updateProbeMode = UpdateProbeMode.head,
@@ -90,8 +97,21 @@ class AppSettings {
   final String? cobaltApiUrl;
   /// 可选 Cobalt API Key（对应服务端 Api-Key 认证）
   final String? cobaltApiKey;
+  /// 全局视频清晰度上限（默认最高可用；作用于 Cobalt 与内置解析器）
+  final VideoQualityPreference videoQuality;
   /// 是否优先使用开源外部引擎（yt-dlp / Cobalt）替代内置直连解析
   final bool preferOpenSourceResolvers;
+  /// 可选手动网络代理（如 http://127.0.0.1:7890），优先级高于系统代理；
+  /// 同时作用于 yt-dlp 解析与 libmpv 播放取流
+  final String? networkProxy;
+  /// 未手动指定代理时，是否自动跟随操作系统代理设置（默认开启）
+  final bool followSystemProxy;
+  /// 可选 yt-dlp Cookies 来源：cookies.txt 文件路径，或浏览器名（firefox / chrome / edge 等）
+  final String? ytDlpCookies;
+  /// 跨端内置解析器使用的 Netscape cookies.txt 路径（桌面 / iOS / Android 均生效）
+  final String? cookieFilePath;
+  /// 跨端内置解析器使用的粘贴 Cookie：域名 → `name=value; name2=value2`
+  final Map<String, String> pastedCookies;
   /// 更新镜像前缀地址（支持前缀代理如 https://ghfast.top 或 {url} 模板）
   final String updateMirrorBaseUrl;
   /// GitHub 直连可用性探测超时（毫秒，默认 3500）
@@ -116,7 +136,16 @@ class AppSettings {
     bool clearCobaltApiUrl = false,
     String? cobaltApiKey,
     bool clearCobaltApiKey = false,
+    VideoQualityPreference? videoQuality,
     bool? preferOpenSourceResolvers,
+    String? networkProxy,
+    bool clearNetworkProxy = false,
+    bool? followSystemProxy,
+    String? ytDlpCookies,
+    bool clearYtDlpCookies = false,
+    String? cookieFilePath,
+    bool clearCookieFilePath = false,
+    Map<String, String>? pastedCookies,
     String? updateMirrorBaseUrl,
     int? updateProbeTimeoutMs,
     UpdateProbeMode? updateProbeMode,
@@ -139,8 +168,18 @@ class AppSettings {
           clearCobaltApiUrl ? null : (cobaltApiUrl ?? this.cobaltApiUrl),
       cobaltApiKey:
           clearCobaltApiKey ? null : (cobaltApiKey ?? this.cobaltApiKey),
+      videoQuality: videoQuality ?? this.videoQuality,
       preferOpenSourceResolvers:
           preferOpenSourceResolvers ?? this.preferOpenSourceResolvers,
+      networkProxy:
+          clearNetworkProxy ? null : (networkProxy ?? this.networkProxy),
+      followSystemProxy: followSystemProxy ?? this.followSystemProxy,
+      ytDlpCookies:
+          clearYtDlpCookies ? null : (ytDlpCookies ?? this.ytDlpCookies),
+      cookieFilePath: clearCookieFilePath
+          ? null
+          : (cookieFilePath ?? this.cookieFilePath),
+      pastedCookies: pastedCookies ?? this.pastedCookies,
       updateMirrorBaseUrl: updateMirrorBaseUrl ?? this.updateMirrorBaseUrl,
       updateProbeTimeoutMs: updateProbeTimeoutMs ?? this.updateProbeTimeoutMs,
       updateProbeMode: updateProbeMode ?? this.updateProbeMode,
@@ -164,7 +203,16 @@ class AppSettings {
           'cobaltApiUrl': cobaltApiUrl,
         if (cobaltApiKey != null && cobaltApiKey!.isNotEmpty)
           'cobaltApiKey': cobaltApiKey,
+        'videoQuality': videoQuality.id,
         'preferOpenSourceResolvers': preferOpenSourceResolvers,
+        if (networkProxy != null && networkProxy!.isNotEmpty)
+          'networkProxy': networkProxy,
+        'followSystemProxy': followSystemProxy,
+        if (ytDlpCookies != null && ytDlpCookies!.isNotEmpty)
+          'ytDlpCookies': ytDlpCookies,
+        if (cookieFilePath != null && cookieFilePath!.isNotEmpty)
+          'cookieFilePath': cookieFilePath,
+        if (pastedCookies.isNotEmpty) 'pastedCookies': pastedCookies,
         'updateMirrorBaseUrl': updateMirrorBaseUrl,
         'updateProbeTimeoutMs': updateProbeTimeoutMs,
         'updateProbeMode': updateProbeMode.name,
@@ -193,6 +241,19 @@ class AppSettings {
     final rawYtDlpPath = (json['ytDlpPath'] as String?)?.trim();
     final rawCobaltUrl = (json['cobaltApiUrl'] as String?)?.trim();
     final rawCobaltKey = (json['cobaltApiKey'] as String?)?.trim();
+    final rawProxy = (json['networkProxy'] as String?)?.trim();
+    final rawCookies = (json['ytDlpCookies'] as String?)?.trim();
+    final rawCookieFilePath = (json['cookieFilePath'] as String?)?.trim();
+    final rawPasted = json['pastedCookies'];
+    final pastedCookies = <String, String>{};
+    if (rawPasted is Map) {
+      rawPasted.forEach((key, value) {
+        if (key is String && value is String && key.trim().isNotEmpty) {
+          final v = value.trim();
+          if (v.isNotEmpty) pastedCookies[key.trim()] = v;
+        }
+      });
+    }
     final rawMirror = (json['updateMirrorBaseUrl'] as String?)?.trim();
     final rawProbeTimeout =
         (json['updateProbeTimeoutMs'] as num?)?.toInt() ?? 3500;
@@ -215,8 +276,19 @@ class AppSettings {
           (rawCobaltUrl != null && rawCobaltUrl.isNotEmpty) ? rawCobaltUrl : null,
       cobaltApiKey:
           (rawCobaltKey != null && rawCobaltKey.isNotEmpty) ? rawCobaltKey : null,
+      videoQuality: VideoQualityPreference.fromId(json['videoQuality'] as String?),
       preferOpenSourceResolvers:
           (json['preferOpenSourceResolvers'] as bool?) ?? false,
+      networkProxy:
+          (rawProxy != null && rawProxy.isNotEmpty) ? rawProxy : null,
+      followSystemProxy: (json['followSystemProxy'] as bool?) ?? true,
+      ytDlpCookies:
+          (rawCookies != null && rawCookies.isNotEmpty) ? rawCookies : null,
+      cookieFilePath: (rawCookieFilePath != null &&
+              rawCookieFilePath.isNotEmpty)
+          ? rawCookieFilePath
+          : null,
+      pastedCookies: Map<String, String>.unmodifiable(pastedCookies),
       updateMirrorBaseUrl: (rawMirror != null && rawMirror.isNotEmpty)
           ? rawMirror
           : AppUpdateConfig.defaultMirrorBaseUrl,
