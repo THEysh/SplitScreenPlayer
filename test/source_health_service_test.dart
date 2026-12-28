@@ -384,6 +384,21 @@ void main() {
       calls.clear();
       await router.resolve('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
       expect(calls, ['CobaltJapan']);
+
+      // Pornhub / 91porn 强绑定本机 IP/Cookie，即便 preferFallback=true 也始终内置直连优先
+      final directCalls = <String>[];
+      final directRouter = WebVideoResolver(
+        resolvers: [
+          _StubResolver('Pornhub', 'pornhub.com', directCalls),
+          _StubResolver('91porn', '91porn.com', directCalls),
+        ],
+        fallbackResolvers: [_StubResolver('CobaltJapan', '', directCalls, matchAll: true)],
+        preferFallback: true,
+      );
+      await directRouter.resolve('https://cn.pornhub.com/view_video.php?viewkey=abc');
+      expect(directCalls.last, 'Pornhub');
+      await directRouter.resolve('https://www.91porn.com/view_video.php?viewkey=xyz');
+      expect(directCalls.last, '91porn');
     });
 
     test('CookieStore summaryFor detects valid, expiringSoon, expired, and extraDomains', () {

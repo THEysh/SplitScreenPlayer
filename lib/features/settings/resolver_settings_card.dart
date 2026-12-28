@@ -305,16 +305,6 @@ class _ResolverSettingsCardState extends ConsumerState<ResolverSettingsCard> {
               child: Text(settings.cobaltApiUrl != null ? '修改' : '配置'),
             ),
           ),
-          const Divider(height: 1),
-          SwitchListTile(
-            title: const Text('优先使用开源引擎（yt-dlp / Cobalt）'),
-            subtitle: const Text(
-              '关闭时默认优先用内置快速直连（B站 / X / YouTube），失败自动降级；开启时由开源引擎优先接管',
-              style: TextStyle(fontSize: 12),
-            ),
-            value: settings.preferOpenSourceResolvers,
-            onChanged: notifier.setPreferOpenSourceResolvers,
-          ),
         ],
       ),
     );

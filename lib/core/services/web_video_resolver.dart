@@ -111,10 +111,11 @@ class WebVideoResolver {
         cookies: cookies,
       ),
     ];
+    // 忽略旧版本遗留的 preferOpenSourceResolvers，统一按站点实测最优主通道路由 + 自动降级
     return WebVideoResolver(
       resolvers: builtins,
       fallbackResolvers: fallbacks,
-      preferFallback: preferOpenSourceResolvers && fallbacks.isNotEmpty,
+      preferFallback: false,
     );
   }
 
@@ -122,19 +123,31 @@ class WebVideoResolver {
   final List<VideoSourceResolver> _fallbackResolvers;
   final bool preferFallback;
 
-  static const Set<String> _domesticHosts = {
+  /// 必须优先走本机内置直连的站点（国内站 + 强绑定本机 IP/Cookie/专用接口的海外站）
+  static const Set<String> _directFirstHosts = {
     'bilibili.com',
     'b23.tv',
     'huya.com',
     'douyu.com',
     'douyin.com',
     'iesdouyin.com',
+    'pornhub.com',
+    '91porn.com',
+    'x.com',
+    'twitter.com',
   };
 
+  /// TikTok 域名集合（内置直链优先，失败降级 Cobalt → yt-dlp）
+  static const Set<String> _tiktokHosts = {
+    'tiktok.com',
+    'vm.tiktok.com',
+    'vt.tiktok.com',
+  };
+
+  /// 开源引擎优先的站点（YouTube：桌面 yt-dlp 4K/8K DASH、移动 Cobalt 绕风控，失败降级内置）
   static const Set<String> _overseasEngineFirstHosts = {
     'youtube.com',
     'youtu.be',
-    'tiktok.com',
   };
 
   static bool _matchesHostSet(String url, Set<String> domains) {
@@ -143,17 +156,17 @@ class WebVideoResolver {
     return domains.any((d) => host == d || host.endsWith('.$d'));
   }
 
-  /// 国内外智能分流：
-  /// - 国内站（B站 / 虎牙 / 抖音）：始终优先走本机内置直连，不绕远程海外 Cobalt；
-  /// - 海外站（YouTube / TikTok）：配置了 yt-dlp / Cobalt 时优先走开源引擎直达；
-  /// - 其余站点：遵循用户设置的 [preferFallback]。
+  /// 全站最优固定路由 + 自动降级链：
+  /// - 国内站 & IP/Cookie 强绑定站（B站 / 虎牙 / 斗鱼 / 抖音 / Pornhub / 91porn / X）：始终内置直连优先；
+  /// - TikTok：始终内置 TikTokResolver 优先，失败降级 Cobalt → yt-dlp；
+  /// - YouTube：开源引擎（yt-dlp / Cobalt）优先，失败降级内置；
+  /// - 其他长尾站点：无内置匹配时自动交由 yt-dlp / Cobalt 兜底。
   Iterable<VideoSourceResolver> _resolversForUrl(String url) {
     if (_fallbackResolvers.isEmpty) return _resolvers;
-    if (_matchesHostSet(url, _domesticHosts)) {
+    if (_matchesHostSet(url, _directFirstHosts)) {
       return [..._resolvers, ..._fallbackResolvers];
     }
-    // TikTok 优先走内置 TikTokResolver（100% 无水印直链，无 webapp-prime 403）；失败再降级 Cobalt / yt-dlp
-    if (_matchesHostSet(url, const {'tiktok.com'})) {
+    if (_matchesHostSet(url, _tiktokHosts)) {
       final cobaltFirst = [
         ..._fallbackResolvers.where((r) => r.name == 'Cobalt'),
         ..._fallbackResolvers.where((r) => r.name != 'Cobalt'),
