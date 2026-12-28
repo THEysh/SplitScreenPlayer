@@ -11,10 +11,9 @@ import 'resolvers/huya_live_resolver.dart';
 import 'resolvers/porn91_resolver.dart';
 import 'resolvers/pornhub_resolver.dart';
 import 'resolvers/twitter_resolver.dart';
-import 'resolvers/video_source_resolver.dart';
-import 'resolvers/youtube_resolver.dart';
 import 'resolvers/yt_dlp_resolver.dart';
 import 'source_probe_discovery.dart';
+import 'web_video_resolver.dart';
 
 typedef ResolverProbeFn = Future<ResolvedMedia> Function(
   SourceProbeId id, String url, AppSettings settings, CookieStore cookies,
@@ -209,13 +208,10 @@ class SourceHealthService {
     final url = s.cobaltApiUrl?.trim() ?? '';
     if (url.isEmpty) {
       return SourceProbeResult(
-        id: SourceProbeId.cobalt,
-        status: SourceProbeStatus.needsAttention,
-        badgeText: '未配置',
-        summary: '未配置 Cobalt 网关地址（填写后全端可用）',
+        id: SourceProbeId.cobalt, status: SourceProbeStatus.needsAttention,
+        badgeText: '未配置', summary: '未配置 Cobalt 网关地址（填写后全端可用）',
         hint: '可在上方「开源视频源解析引擎 → Cobalt 远程解析网关」中配置。',
-        latencyMs: sw.elapsedMilliseconds,
-        checkedAt: _clock(),
+        latencyMs: sw.elapsedMilliseconds, checkedAt: _clock(),
       );
     }
     final tester = cobaltTestOverride ??
@@ -224,50 +220,35 @@ class SourceHealthService {
     return SourceProbeResult(
       id: SourceProbeId.cobalt,
       status: res.ok ? SourceProbeStatus.ok : SourceProbeStatus.failed,
-      badgeText: res.ok ? '在线' : '离线',
-      summary: res.message,
+      badgeText: res.ok ? '在线' : '离线', summary: res.message,
       detail: '网关地址：$url\n响应：${res.message}',
       hint: res.ok ? null : '请确认局域网/远程 Cobalt 服务已启动且 Api-Key 正确。',
-      resolvedTarget: url,
-      latencyMs: sw.elapsedMilliseconds,
-      checkedAt: _clock(),
+      resolvedTarget: url, latencyMs: sw.elapsedMilliseconds, checkedAt: _clock(),
     );
   }
 
   Future<SourceProbeResult> _probeYtDlp(AppSettings s, Stopwatch sw) async {
     if (!_isDesktop || !s.enableYtDlp) {
       return SourceProbeResult(
-        id: SourceProbeId.ytDlp,
-        status: SourceProbeStatus.skipped,
+        id: SourceProbeId.ytDlp, status: SourceProbeStatus.skipped,
         badgeText: !_isDesktop ? '仅桌面' : '已关闭',
-        summary: !_isDesktop
-            ? '手机端不支持本地 yt-dlp，请使用内置解析器或 Cobalt'
-            : '已在设置中关闭本机 yt-dlp 兜底',
-        latencyMs: 0,
-        checkedAt: _clock(),
+        summary: !_isDesktop ? '手机端不支持本地 yt-dlp，请使用内置解析器或 Cobalt' : '已在设置中关闭本机 yt-dlp 兜底',
+        latencyMs: 0, checkedAt: _clock(),
       );
     }
-    final ver = await (ytDlpDetectOverride ?? YtDlpResolver.detectVersion)(
-      customPath: s.ytDlpPath,
-    );
+    final ver = await (ytDlpDetectOverride ?? YtDlpResolver.detectVersion)(customPath: s.ytDlpPath);
     return ver == null
         ? SourceProbeResult(
-            id: SourceProbeId.ytDlp,
-            status: SourceProbeStatus.needsAttention,
-            badgeText: '未安装',
-            summary: '未检测到本机 yt-dlp，安装后可解锁上千个站点兜底',
+            id: SourceProbeId.ytDlp, status: SourceProbeStatus.needsAttention,
+            badgeText: '未安装', summary: '未检测到本机 yt-dlp，安装后可解锁上千个站点兜底',
             hint: 'Windows 可执行 winget install yt-dlp 后重新检测，或在上方指定自定义路径。',
-            latencyMs: sw.elapsedMilliseconds,
-            checkedAt: _clock(),
+            latencyMs: sw.elapsedMilliseconds, checkedAt: _clock(),
           )
         : SourceProbeResult(
-            id: SourceProbeId.ytDlp,
-            status: SourceProbeStatus.ok,
-            badgeText: '已就绪',
-            summary: '版本 $ver · 覆盖斗鱼 / Twitch / 抖音 / 小红书等上千站',
+            id: SourceProbeId.ytDlp, status: SourceProbeStatus.ok,
+            badgeText: '已就绪', summary: '版本 $ver · 覆盖斗鱼 / Twitch / 抖音 / 小红书等上千站',
             detail: '检测到本机可执行 yt-dlp，版本：$ver',
-            latencyMs: sw.elapsedMilliseconds,
-            checkedAt: _clock(),
+            latencyMs: sw.elapsedMilliseconds, checkedAt: _clock(),
           );
   }
 
@@ -275,13 +256,27 @@ class SourceHealthService {
     SourceProbeId id, String url, AppSettings s, CookieStore c,
   ) {
     if (resolveOverride != null) return resolveOverride!(id, url, s, c);
+    if (id == SourceProbeId.youtube) {
+      // YouTube 与真实播放保持一致：按当前配置走 内置 ↔ 桌面 yt-dlp ↔ Cobalt 降级链
+      return WebVideoResolver.fromConfig(
+        enableYtDlp: s.enableYtDlp && _isDesktop,
+        ytDlpPath: s.ytDlpPath,
+        cobaltApiUrl: s.cobaltApiUrl,
+        cobaltApiKey: s.cobaltApiKey,
+        videoQuality: s.videoQuality,
+        preferOpenSourceResolvers: s.preferOpenSourceResolvers,
+        proxy: s.networkProxy,
+        followSystemProxy: s.followSystemProxy,
+        ytDlpCookies: s.ytDlpCookies,
+        cookies: c,
+      ).resolve(url);
+    }
     final VideoSourceResolver resolver = switch (id) {
       SourceProbeId.bilibiliVideo =>
         BilibiliResolver(cookies: c, videoQuality: s.videoQuality),
       SourceProbeId.bilibiliLive => const BilibiliLiveResolver(),
       SourceProbeId.huyaLive => const HuyaLiveResolver(),
       SourceProbeId.twitter => const TwitterResolver(),
-      SourceProbeId.youtube => const YouTubeResolver(),
       SourceProbeId.pornhub => PornhubResolver(
           proxy: s.networkProxy,
           followSystemProxy: s.followSystemProxy,
@@ -293,8 +288,8 @@ class SourceHealthService {
           followSystemProxy: s.followSystemProxy,
           cookies: c,
         ),
-      SourceProbeId.cobalt || SourceProbeId.ytDlp =>
-        throw StateError('引擎项不通过 _resolveUrl 执行'),
+      SourceProbeId.youtube || SourceProbeId.cobalt || SourceProbeId.ytDlp =>
+        throw StateError('非直调项'),
     };
     return resolver.resolve(url);
   }

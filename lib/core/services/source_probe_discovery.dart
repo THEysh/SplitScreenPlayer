@@ -32,10 +32,10 @@ class SourceProbeDiscovery {
     'https://x.com/NASA/status/1845873536120959326',
   ];
 
-  /// YouTube 官方常青视频候选（史上首支视频 + Blender 开源演示片）
+  /// YouTube 官方常青视频候选（高可用官方 4K MV + 史上首支视频）
   static const List<String> youtubeEvergreenUrls = [
+    'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
     'https://www.youtube.com/watch?v=jNQXAC9IVRw',
-    'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
   ];
 
   /// B站热门接口失败时的常青 BV 兜底
