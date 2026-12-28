@@ -23,10 +23,18 @@ class DownloadCancelToken {
   }
 }
 
-/// 纯 Dart 流式视频下载引擎（支持自定义 Referer/UA、大文件分块写盘、断点保护与取消）
+/// 纯 Dart 流式视频下载引擎（支持自定义 Referer/UA、大文件分块写盘、自定义目录与取消）
 class DownloadService {
-  static Directory resolveDownloadDirectory() {
-    if (!kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
+  static bool get supportsCustomDirectory =>
+      !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
+
+  static Directory resolveDownloadDirectory({String? customPath}) {
+    final trimmed = customPath?.trim();
+    if (supportsCustomDirectory && trimmed != null && trimmed.isNotEmpty) {
+      return Directory(trimmed);
+    }
+
+    if (supportsCustomDirectory) {
       final home =
           Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'];
       if (home != null && home.isNotEmpty) {
@@ -35,6 +43,15 @@ class DownloadService {
         );
       }
     }
+
+    // iOS 写入沙盒 Documents/Downloads，配合 Info.plist 共享开关可在系统「文件」App 直接查看
+    if (!kIsWeb && Platform.isIOS) {
+      final home = Platform.environment['HOME'];
+      if (home != null && home.isNotEmpty) {
+        return Directory('$home/Documents/Downloads');
+      }
+    }
+
     return Directory(
       '${Directory.systemTemp.path}${Platform.pathSeparator}SplitScreenPlayer${Platform.pathSeparator}Downloads',
     );
@@ -65,6 +82,7 @@ class DownloadService {
   Future<String> downloadToFile({
     required String url,
     required String preferredTitle,
+    String? customDirectory,
     Map<String, String> httpHeaders = const {},
     required DownloadCancelToken cancelToken,
     required void Function(int receivedBytes, int totalBytes) onProgress,
@@ -103,7 +121,7 @@ class DownloadService {
         );
       }
 
-      final dir = resolveDownloadDirectory();
+      final dir = resolveDownloadDirectory(customPath: customDirectory);
       if (!dir.existsSync()) {
         dir.createSync(recursive: true);
       }

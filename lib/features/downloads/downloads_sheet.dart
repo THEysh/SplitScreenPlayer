@@ -24,8 +24,12 @@ class _DownloadsSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tasks = ref.watch(downloadsProvider);
+    final customDir = ref.watch(
+      settingsProvider.select((s) => s.downloadDirectory),
+    );
     final notifier = ref.read(downloadsProvider.notifier);
-    final saveDir = DownloadService.resolveDownloadDirectory().path;
+    final saveDir =
+        DownloadService.resolveDownloadDirectory(customPath: customDir).path;
     final sheetHeight =
         (MediaQuery.sizeOf(context).height * 0.62).clamp(320.0, 500.0);
 

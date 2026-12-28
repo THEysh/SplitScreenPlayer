@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/layout_state.dart';
+import '../../core/services/download_service.dart';
 import '../../providers/settings_provider.dart';
 
 /// 应用设置页：默认布局、默认音频策略、后台策略、记住上次会话、常用视频源收藏管理
@@ -97,6 +98,52 @@ class SettingsPage extends ConsumerWidget {
                 subtitle: const Text('下次启动自动恢复窗口布局、分割比例与各窗口队列（暂停状态待播）'),
                 value: settings.rememberLastSession,
                 onChanged: notifier.setRememberLastSession,
+              ),
+              const Divider(height: 1),
+              ListTile(
+                title: const Text('默认下载路径'),
+                subtitle: Text(
+                  DownloadService.supportsCustomDirectory
+                      ? DownloadService.resolveDownloadDirectory(
+                          customPath: settings.downloadDirectory,
+                        ).path
+                      : '应用专属下载目录（iOS 可在系统「文件」App → 我的 iPhone → SplitScreenPlayer 查看）',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: Colors.white60),
+                ),
+                trailing: DownloadService.supportsCustomDirectory
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (settings.downloadDirectory != null)
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                textStyle: const TextStyle(fontSize: 12),
+                              ),
+                              onPressed: () =>
+                                  notifier.setDownloadDirectory(null),
+                              child: const Text('恢复默认'),
+                            ),
+                          OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              textStyle: const TextStyle(fontSize: 12),
+                            ),
+                            onPressed: () async {
+                              final picked = await ref
+                                  .read(mediaPickerProvider)
+                                  .pickDirectory();
+                              if (picked != null && picked.isNotEmpty) {
+                                await notifier.setDownloadDirectory(picked);
+                              }
+                            },
+                            child: const Text('更改'),
+                          ),
+                        ],
+                      )
+                    : null,
               ),
             ],
           ),

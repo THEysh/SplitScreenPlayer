@@ -77,6 +77,12 @@ void main() {
       );
       expect(DownloadTask.formatBytes(1536), '1.5 KB');
       expect(DownloadTask.formatBytes(10 * 1024 * 1024), '10.0 MB');
+      expect(
+        DownloadService.resolveDownloadDirectory(
+          customPath: r'D:\MyVideos',
+        ).path,
+        r'D:\MyVideos',
+      );
     });
   });
 

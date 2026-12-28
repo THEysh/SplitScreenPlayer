@@ -39,6 +39,13 @@ class MediaPickerService {
     );
   }
 
+  /// 桌面端选择默认下载目录
+  Future<String?> pickDirectory() {
+    return FilePicker.platform.getDirectoryPath(
+      dialogTitle: '选择默认下载目录',
+    );
+  }
+
   MediaItem fromLocalPath(String path, {String? title}) {
     return MediaItem(
       id: _generateId(),

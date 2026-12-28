@@ -80,9 +80,11 @@ class DownloadsNotifier extends Notifier<List<DownloadTask>> {
         ),
       );
 
+      final customDir = ref.read(settingsProvider).downloadDirectory;
       final savedPath = await ref.read(downloadServiceProvider).downloadToFile(
             url: downloadUrl,
             preferredTitle: resolvedTitle,
+            customDirectory: customDir,
             httpHeaders: headers,
             cancelToken: cancelToken,
             onProgress: (received, total) {

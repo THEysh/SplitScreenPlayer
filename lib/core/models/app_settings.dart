@@ -60,6 +60,7 @@ class AppSettings {
     this.rememberLastSession = true,
     this.favoriteSources = const [],
     this.customGridTemplates = const [],
+    this.downloadDirectory,
   });
 
   final SplitLayoutType defaultLayout;
@@ -68,6 +69,7 @@ class AppSettings {
   final bool rememberLastSession;
   final List<MediaItem> favoriteSources;
   final List<SavedGridTemplate> customGridTemplates;
+  final String? downloadDirectory;
 
   AppSettings copyWith({
     SplitLayoutType? defaultLayout,
@@ -76,6 +78,8 @@ class AppSettings {
     bool? rememberLastSession,
     List<MediaItem>? favoriteSources,
     List<SavedGridTemplate>? customGridTemplates,
+    String? downloadDirectory,
+    bool clearDownloadDirectory = false,
   }) {
     return AppSettings(
       defaultLayout: defaultLayout ?? this.defaultLayout,
@@ -84,6 +88,9 @@ class AppSettings {
       rememberLastSession: rememberLastSession ?? this.rememberLastSession,
       favoriteSources: favoriteSources ?? this.favoriteSources,
       customGridTemplates: customGridTemplates ?? this.customGridTemplates,
+      downloadDirectory: clearDownloadDirectory
+          ? null
+          : (downloadDirectory ?? this.downloadDirectory),
     );
   }
 
@@ -95,6 +102,8 @@ class AppSettings {
         'favoriteSources': favoriteSources.map((e) => e.toJson()).toList(),
         'customGridTemplates':
             customGridTemplates.map((e) => e.toJson()).toList(),
+        if (downloadDirectory != null && downloadDirectory!.isNotEmpty)
+          'downloadDirectory': downloadDirectory,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -115,6 +124,8 @@ class AppSettings {
             .toList(growable: false)
         : const <SavedGridTemplate>[];
 
+    final rawDir = (json['downloadDirectory'] as String?)?.trim();
+
     return AppSettings(
       defaultLayout: SplitLayoutType.fromName(json['defaultLayout'] as String?),
       defaultAudioPolicy:
@@ -124,6 +135,7 @@ class AppSettings {
       rememberLastSession: (json['rememberLastSession'] as bool?) ?? true,
       favoriteSources: favorites,
       customGridTemplates: templates,
+      downloadDirectory: (rawDir != null && rawDir.isNotEmpty) ? rawDir : null,
     );
   }
 }

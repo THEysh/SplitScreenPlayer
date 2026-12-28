@@ -126,6 +126,14 @@ class SettingsNotifier extends Notifier<AppSettings> {
     );
     await _storage.saveSettings(state);
   }
+
+  Future<void> setDownloadDirectory(String? path) async {
+    final trimmed = path?.trim();
+    state = (trimmed == null || trimmed.isEmpty)
+        ? state.copyWith(clearDownloadDirectory: true)
+        : state.copyWith(downloadDirectory: trimmed);
+    await _storage.saveSettings(state);
+  }
 }
 
 final settingsProvider =
