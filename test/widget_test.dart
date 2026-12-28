@@ -682,6 +682,7 @@ CCTV-1,http://192.168.1.2/cctv1.m3u8
     expect(find.text('设置与偏好'), findsOneWidget);
     expect(find.text('后台 / 切屏播放策略'), findsOneWidget);
     expect(find.text('开源视频源解析引擎'), findsOneWidget);
+    expect(find.textContaining('快捷键速查'), findsNothing);
   });
 
   testWidgets('Multi-screen responsive matrix (320px to 1280px) has zero overflow', (

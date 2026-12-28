@@ -234,27 +234,6 @@ class SettingsPage extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 18),
-          const _SectionCard(
-            title: '快捷键速查（作用于当前激活窗口）',
-            children: [
-              Padding(
-                padding: EdgeInsets.all(14),
-                child: Wrap(
-                  spacing: 12,
-                  runSpacing: 8,
-                  children: [
-                    Chip(label: Text('Space：播放 / 暂停')),
-                    Chip(label: Text('1 / 2 / 3：切换激活窗口')),
-                    Chip(label: Text('M：静音 / 取消静音')),
-                    Chip(label: Text('F：单独全屏 / 退出全屏')),
-                    Chip(label: Text('Esc：退出全屏')),
-                    Chip(label: Text('← / →：快退 / 快进 5 秒')),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
           const AppUpdateCard(),
             ],
           ),
