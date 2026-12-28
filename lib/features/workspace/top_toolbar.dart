@@ -33,8 +33,13 @@ class WorkspaceTopToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isCompactScreen = MediaQuery.sizeOf(context).width < 520;
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: EdgeInsets.symmetric(
+        horizontal: isCompactScreen ? 8 : 12,
+        vertical: 8,
+      ),
       decoration: const BoxDecoration(
         color: Color(0xFF131720),
         border: Border(
@@ -53,16 +58,18 @@ class WorkspaceTopToolbar extends StatelessWidget {
                     size: 20,
                     color: Color(0xFF3B82F6),
                   ),
-                  const SizedBox(width: 8),
-                  const Text(
-                    'SplitScreenPlayer',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.2,
+                  if (!isCompactScreen) ...[
+                    const SizedBox(width: 8),
+                    const Text(
+                      'SplitScreenPlayer',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.2,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 16),
+                  ],
+                  SizedBox(width: isCompactScreen ? 10 : 16),
                   if (layout.fullscreenSlotId != null) ...[
                     FilledButton.icon(
                       style: FilledButton.styleFrom(

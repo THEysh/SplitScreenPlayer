@@ -33,11 +33,34 @@ class PaneOverlay extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final audioPolicy = ref.watch(audioPolicyProvider);
-    final layout = ref.watch(layoutProvider);
+    // 精准订阅：避免拖拽分割条或折叠顶部工具栏时触发所有 PaneOverlay 重建
+    final activeSlotId = ref.watch(
+      layoutProvider.select((s) => s.activeSlotId),
+    );
+    final fullscreenSlotId = ref.watch(
+      layoutProvider.select((s) => s.fullscreenSlotId),
+    );
+    final layoutType = ref.watch(
+      layoutProvider.select((s) => s.layoutType),
+    );
+    final slotOrder = ref.watch(
+      layoutProvider.select((s) => s.slotOrder),
+    );
+    final gridCells = ref.watch(
+      layoutProvider.select((s) => s.gridCells),
+    );
+    final layout = LayoutState(
+      layoutType: layoutType,
+      slotOrder: slotOrder,
+      activeSlotId: activeSlotId,
+      fullscreenSlotId: fullscreenSlotId,
+      gridCells: gridCells,
+    );
+
     final suppressedByPolicy = audioPolicy == AudioPolicy.activeOnly &&
-        slot.slotId != layout.activeSlotId;
+        slot.slotId != activeSlotId;
     final effectivelyMuted = slot.isMuted || suppressedByPolicy;
-    final isFullscreen = layout.fullscreenSlotId == slot.slotId;
+    final isFullscreen = fullscreenSlotId == slot.slotId;
 
     final showControls = visible || !slot.isPlaying || slot.errorMessage != null;
 

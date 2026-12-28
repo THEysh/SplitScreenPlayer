@@ -15,7 +15,22 @@ class SplitLayoutView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final layout = ref.watch(layoutProvider);
+    // 仅订阅排版结构字段：切换激活窗或收起顶部工具栏时不重建分屏容器
+    final layout = ref.watch(
+      layoutProvider.select(
+        (s) => (
+          layoutType: s.layoutType,
+          slotOrder: s.slotOrder,
+          fullscreenSlotId: s.fullscreenSlotId,
+          twoPaneSplitRatio: s.twoPaneSplitRatio,
+          primarySplitRatio: s.primarySplitRatio,
+          secondarySplitRatio: s.secondarySplitRatio,
+          gridRows: s.gridRows,
+          gridColumns: s.gridColumns,
+          gridCells: s.gridCells,
+        ),
+      ),
+    );
     final notifier = ref.read(layoutProvider.notifier);
     final order = layout.slotOrder;
 

@@ -18,68 +18,79 @@ class SettingsPage extends ConsumerWidget {
         title: const Text('设置与偏好'),
         backgroundColor: const Color(0xFF131720),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          _SectionCard(
-            title: '播放与布局偏好',
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
             children: [
-              ListTile(
-                title: const Text('默认启动布局'),
-                subtitle: const Text('未启用“记住上次会话”时生效'),
-                trailing: DropdownButton<SplitLayoutType>(
-                  value: settings.defaultLayout,
-                  underline: const SizedBox.shrink(),
-                  onChanged: (value) {
-                    if (value != null) notifier.setDefaultLayout(value);
-                  },
-                  items: [
-                    for (final type in SplitLayoutType.values)
-                      DropdownMenuItem(
-                        value: type,
-                        child: Text(type.label),
-                      ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1),
-              ListTile(
-                title: const Text('默认音频策略'),
-                subtitle: const Text('控制启动时的多路音频混音模式'),
-                trailing: DropdownButton<AudioPolicy>(
-                  value: settings.defaultAudioPolicy,
-                  underline: const SizedBox.shrink(),
-                  onChanged: (value) {
-                    if (value != null) notifier.setDefaultAudioPolicy(value);
-                  },
-                  items: [
-                    for (final policy in AudioPolicy.values)
-                      DropdownMenuItem(
-                        value: policy,
-                        child: Text(policy.label),
-                      ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1),
-              ListTile(
-                title: const Text('后台 / 切屏播放策略'),
-                subtitle: const Text('切换应用或最小化窗口时的播放行为'),
-                trailing: DropdownButton<BackgroundPolicy>(
-                  value: settings.backgroundPolicy,
-                  underline: const SizedBox.shrink(),
-                  onChanged: (value) {
-                    if (value != null) notifier.setBackgroundPolicy(value);
-                  },
-                  items: [
-                    for (final policy in BackgroundPolicy.values)
-                      DropdownMenuItem(
-                        value: policy,
-                        child: Text(policy.label),
-                      ),
-                  ],
-                ),
-              ),
+              _SectionCard(
+                title: '播放与布局偏好',
+                children: [
+                  ListTile(
+                    title: const Text('默认启动布局'),
+                    subtitle: const Text('未启用“记住上次会话”时生效'),
+                    trailing: DropdownButton<SplitLayoutType>(
+                      isDense: true,
+                      style: const TextStyle(fontSize: 13, color: Colors.white),
+                      value: settings.defaultLayout,
+                      underline: const SizedBox.shrink(),
+                      onChanged: (value) {
+                        if (value != null) notifier.setDefaultLayout(value);
+                      },
+                      items: [
+                        for (final type in SplitLayoutType.values)
+                          DropdownMenuItem(
+                            value: type,
+                            child: Text(type.label),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    title: const Text('默认音频策略'),
+                    subtitle: const Text('控制启动时的多路音频混音模式'),
+                    trailing: DropdownButton<AudioPolicy>(
+                      isDense: true,
+                      style: const TextStyle(fontSize: 13, color: Colors.white),
+                      value: settings.defaultAudioPolicy,
+                      underline: const SizedBox.shrink(),
+                      onChanged: (value) {
+                        if (value != null) {
+                          notifier.setDefaultAudioPolicy(value);
+                        }
+                      },
+                      items: [
+                        for (final policy in AudioPolicy.values)
+                          DropdownMenuItem(
+                            value: policy,
+                            child: Text(policy.label),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    title: const Text('后台 / 切屏播放策略'),
+                    subtitle: const Text('切换应用或最小化窗口时的播放行为'),
+                    trailing: DropdownButton<BackgroundPolicy>(
+                      isDense: true,
+                      style: const TextStyle(fontSize: 13, color: Colors.white),
+                      value: settings.backgroundPolicy,
+                      underline: const SizedBox.shrink(),
+                      onChanged: (value) {
+                        if (value != null) notifier.setBackgroundPolicy(value);
+                      },
+                      items: [
+                        for (final policy in BackgroundPolicy.values)
+                          DropdownMenuItem(
+                            value: policy,
+                            child: Text(policy.label),
+                          ),
+                      ],
+                    ),
+                  ),
               const Divider(height: 1),
               SwitchListTile(
                 title: const Text('记住上次的布局与播放源'),
@@ -168,7 +179,9 @@ class SettingsPage extends ConsumerWidget {
               ),
             ],
           ),
-        ],
+            ],
+          ),
+        ),
       ),
     );
   }

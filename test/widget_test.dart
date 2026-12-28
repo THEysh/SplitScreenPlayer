@@ -428,6 +428,53 @@ void main() {
     expect(find.text('设置与偏好'), findsOneWidget);
     expect(find.text('后台 / 切屏播放策略'), findsOneWidget);
   });
+
+  testWidgets('Multi-screen responsive matrix (320px to 1280px) has zero overflow', (
+    tester,
+  ) async {
+    const sizes = <Size>[
+      Size(320, 568), // iPhone SE 极窄竖屏
+      Size(812, 375), // iPhone 横屏
+      Size(768, 1024), // iPad 竖屏
+      Size(1280, 760), // 桌面端
+    ];
+
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    for (final size in sizes) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+
+      await tester.pumpWidget(
+        const ProviderScope(child: SplitScreenPlayerApp()),
+      );
+      await tester.pumpAndSettle();
+
+      // 切换所有布局模式验证零溢出
+      for (final label in const ['3窗等分', '3窗主从', '自由网格']) {
+        await tester.ensureVisible(find.text(label));
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+      }
+
+      // 打开网格设计器并关闭
+      await tester.ensureVisible(find.textContaining('设计网格'));
+      await tester.tap(find.textContaining('设计网格'));
+      await tester.pumpAndSettle();
+      expect(find.text('自由网格设计器'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+
+      // 收起并展开顶部工具栏
+      await tester.tap(find.byTooltip('收起顶部工具栏 (T)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('展开工具栏'));
+      await tester.pumpAndSettle();
+    }
+  });
 }
 
 class _MockCustomResolver implements VideoSourceResolver {

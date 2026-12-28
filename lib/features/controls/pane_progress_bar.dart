@@ -70,61 +70,61 @@ class _PaneProgressBarState extends ConsumerState<PaneProgressBar> {
               milliseconds: (currentSeconds * 1000).round(),
             );
 
-            return Row(
-              children: [
-                Text(
-                  formatDuration(displayPosition),
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Colors.white70,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                ),
-                Expanded(
-                  child: SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      trackHeight: 3,
-                      thumbShape: const RoundSliderThumbShape(
-                        enabledThumbRadius: 6,
-                      ),
-                      overlayShape: const RoundSliderOverlayShape(
-                        overlayRadius: 12,
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final ultraCompact = constraints.maxWidth < 190;
+                final timeStyle = TextStyle(
+                  fontSize: ultraCompact ? 10 : 11,
+                  color: Colors.white70,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                );
+
+                return Row(
+                  children: [
+                    Text(formatDuration(displayPosition), style: timeStyle),
+                    Expanded(
+                      child: SliderTheme(
+                        data: SliderTheme.of(context).copyWith(
+                          trackHeight: 3,
+                          thumbShape: RoundSliderThumbShape(
+                            enabledThumbRadius: ultraCompact ? 5 : 6,
+                          ),
+                          overlayShape: RoundSliderOverlayShape(
+                            overlayRadius: ultraCompact ? 10 : 12,
+                          ),
+                        ),
+                        child: Slider(
+                          value: maxSeconds > 0
+                              ? currentSeconds.clamp(0.0, maxSeconds)
+                              : 0.0,
+                          max: maxSeconds > 0 ? maxSeconds : 1.0,
+                          onChangeStart: maxSeconds > 0
+                              ? (value) =>
+                                  setState(() => _draggingSeconds = value)
+                              : null,
+                          onChanged: maxSeconds > 0
+                              ? (value) =>
+                                  setState(() => _draggingSeconds = value)
+                              : null,
+                          onChangeEnd: maxSeconds > 0
+                              ? (value) {
+                                  setState(() => _draggingSeconds = null);
+                                  slotsNotifier.seek(
+                                    widget.slotId,
+                                    Duration(
+                                      milliseconds: (value * 1000).round(),
+                                    ),
+                                  );
+                                }
+                              : null,
+                        ),
                       ),
                     ),
-                    child: Slider(
-                      value: maxSeconds > 0
-                          ? currentSeconds.clamp(0.0, maxSeconds)
-                          : 0.0,
-                      max: maxSeconds > 0 ? maxSeconds : 1.0,
-                      onChangeStart: maxSeconds > 0
-                          ? (value) => setState(() => _draggingSeconds = value)
-                          : null,
-                      onChanged: maxSeconds > 0
-                          ? (value) => setState(() => _draggingSeconds = value)
-                          : null,
-                      onChangeEnd: maxSeconds > 0
-                          ? (value) {
-                              setState(() => _draggingSeconds = null);
-                              slotsNotifier.seek(
-                                widget.slotId,
-                                Duration(
-                                  milliseconds: (value * 1000).round(),
-                                ),
-                              );
-                            }
-                          : null,
-                    ),
-                  ),
-                ),
-                Text(
-                  formatDuration(duration),
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Colors.white70,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
+                    if (!ultraCompact)
+                      Text(formatDuration(duration), style: timeStyle),
+                  ],
+                );
+              },
             );
           },
         );
