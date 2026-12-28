@@ -9,6 +9,7 @@ import 'package:split_screen_player/core/models/layout_state.dart';
 import 'package:split_screen_player/core/models/media_item.dart';
 import 'package:split_screen_player/core/models/slot_state.dart';
 import 'package:split_screen_player/core/services/storage_service.dart';
+import 'package:split_screen_player/core/services/web_video_resolver.dart';
 import 'package:split_screen_player/core/utils/time_formatter.dart';
 import 'package:split_screen_player/core/utils/video_url_detector.dart';
 import 'package:split_screen_player/providers/layout_provider.dart';
@@ -55,6 +56,19 @@ void main() {
     test('ignores plain non-video URLs', () {
       expect(extractVideoUrlFromText('https://github.com/THEysh'), isNull);
       expect(extractVideoUrlFromText('just some random text'), isNull);
+    });
+  });
+
+  group('WebVideoResolver plugin registry', () {
+    test('delegates to custom registered VideoSourceResolver', () async {
+      final registry = WebVideoResolver(
+        resolvers: [const _MockCustomResolver()],
+      );
+      expect(registry.canResolve('https://custom.example/watch/42'), isTrue);
+      expect(registry.summarize('https://custom.example/watch/42'), 'Custom #42');
+      final resolved = await registry.resolve('https://custom.example/watch/42');
+      expect(resolved.url, 'https://cdn.example/42.mp4');
+      expect(resolved.httpHeaders['X-Test'], '1');
     });
   });
 
@@ -414,4 +428,28 @@ void main() {
     expect(find.text('设置与偏好'), findsOneWidget);
     expect(find.text('后台 / 切屏播放策略'), findsOneWidget);
   });
+}
+
+class _MockCustomResolver implements VideoSourceResolver {
+  const _MockCustomResolver();
+
+  @override
+  String get name => 'MockCustom';
+
+  @override
+  bool canResolve(String url) => url.startsWith('https://custom.example/watch/');
+
+  @override
+  String? summarize(String url) =>
+      canResolve(url) ? 'Custom #${url.split('/').last}' : null;
+
+  @override
+  Future<ResolvedMedia> resolve(String url) async {
+    final id = url.split('/').last;
+    return ResolvedMedia(
+      url: 'https://cdn.example/$id.mp4',
+      title: 'Custom Video $id',
+      httpHeaders: const {'X-Test': '1'},
+    );
+  }
 }

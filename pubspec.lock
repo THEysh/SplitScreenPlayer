@@ -57,14 +57,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.3"
-  cnativeapi:
-    dependency: transitive
-    description:
-      name: cnativeapi
-      sha256: "90bacc85253ff161313648910bb3f5ee06176fc60fe9809fe5eb0b43d7106bbe"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.6.4"
   code_assets:
     dependency: transitive
     description:
@@ -137,14 +129,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.0.8"
-  cupertino_icons:
-    dependency: "direct main"
-    description:
-      name: cupertino_icons
-      sha256: "41e005c33bd814be4d3096aff55b1908d419fde52ca656c8c47719ec745873cd"
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.0.9"
   cupertino_ui:
     dependency: transitive
     description:
@@ -253,14 +237,6 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
-  glob:
-    dependency: transitive
-    description:
-      name: glob
-      sha256: "218aeb56050c714f62a3182775320dfa04602b55074873e24e31bbd39bda96fb"
-      url: "https://pub.dev"
-    source: hosted
-    version: "2.2.0"
   hooks:
     dependency: transitive
     description:
@@ -293,30 +269,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.15.1"
-  image_picker:
-    dependency: "direct main"
-    description:
-      name: image_picker
-      sha256: "0438e4ce19049328c96e09f5b0e742c2d7597076f1c6902a0f6ca67b41d683bd"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.8.1+4"
-  image_picker_for_web:
-    dependency: transitive
-    description:
-      name: image_picker_for_web
-      sha256: "3a19a450114c989183d82345afdfb570056cdffe889f4e75539d558382f7bdbc"
-      url: "https://pub.dev"
-    source: hosted
-    version: "2.0.0"
-  image_picker_platform_interface:
-    dependency: transitive
-    description:
-      name: image_picker_platform_interface
-      sha256: a215b240f605e616c76ce8ee3ac792726238a4b416c4b7f5c596f72bdb6e8df1
-      url: "https://pub.dev"
-    source: hosted
-    version: "2.1.0"
   intl:
     dependency: transitive
     description:
@@ -493,30 +445,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.0"
-  native_toolchain_c:
-    dependency: transitive
-    description:
-      name: native_toolchain_c
-      sha256: "6c049c1ca4854a8dc0f118042eefef3e3eac572ad9e5f4047e44cf3dcb9191f0"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.19.7"
-  nativeapi:
-    dependency: transitive
-    description:
-      name: nativeapi
-      sha256: "8703d6038e2195dfe32c68a0479f68572c8dc387c8a3890ca7b569c0770ec2ed"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.6.4"
-  nativeapi_flutter:
-    dependency: transitive
-    description:
-      name: nativeapi_flutter
-      sha256: "7144f7e50ca3f887d90a0a7645e83cbe6581af7b5ab40b0e3e79663063f14ea8"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.6.4"
   objective_c:
     dependency: transitive
     description:
@@ -613,14 +541,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "6.5.4"
-  process:
-    dependency: transitive
-    description:
-      name: process
-      sha256: "4242ba3508d37e01808bdf71ad1d5bb93a8d671bf2e7450e6b1b353fb0808891"
-      url: "https://pub.dev"
-    source: hosted
-    version: "5.0.6"
   pub_semver:
     dependency: transitive
     description:
@@ -858,14 +778,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "5.15.0"
-  window_manager:
-    dependency: "direct main"
-    description:
-      name: window_manager
-      sha256: e4e36bbe1b57afe04220c9cfe2c92d85004a47763ae0b6695b7a93ddb055f9b6
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.7.2"
   xdg_directories:
     dependency: transitive
     description:
@@ -892,4 +804,4 @@ packages:
     version: "3.1.4"
 sdks:
   dart: ">=3.14.4 <4.0.0"
-  flutter: ">=3.50.0"
+  flutter: ">=3.47.7"

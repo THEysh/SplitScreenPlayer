@@ -1,21 +1,9 @@
-import 'dart:io';
-
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../models/media_item.dart';
 
-/// 统一封装本地文件、移动端相册、网络 URL 及外挂字幕文件的选取
+/// 统一封装本地视频文件、网络 URL 及外挂字幕文件的选取与构造
 class MediaPickerService {
-  MediaPickerService({ImagePicker? imagePicker})
-      : _imagePicker = imagePicker ?? ImagePicker();
-
-  final ImagePicker _imagePicker;
-
-  bool get supportsGallery =>
-      !kIsWeb && (Platform.isAndroid || Platform.isIOS);
-
   Future<MediaItem?> pickLocalVideo() async {
     final items = await pickLocalVideos(allowMultiple: false);
     return items.firstOrNull;
@@ -34,19 +22,6 @@ class MediaPickerService {
       items.add(fromLocalPath(path, title: file.name));
     }
     return items;
-  }
-
-  Future<MediaItem?> pickGalleryVideo() async {
-    if (!supportsGallery) return null;
-    // ignore: deprecated_member_use
-    final file = await _imagePicker.getVideo(source: ImageSource.gallery);
-    if (file == null || file.path.isEmpty) return null;
-    return MediaItem(
-      id: _generateId(),
-      title: extractBasename(file.path),
-      uri: file.path,
-      sourceType: MediaSourceType.gallery,
-    );
   }
 
   Future<({String path, String name})?> pickSubtitleFile() async {

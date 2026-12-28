@@ -104,6 +104,16 @@ class _VideoPaneState extends ConsumerState<VideoPane> {
 
   @override
   Widget build(BuildContext context) {
+    // 移动端视频从暂停变为播放时，自动在 3.5 秒后隐退浮层
+    ref.listen<bool>(
+      slotsProvider.select((slots) => slots[widget.slotId].isPlaying),
+      (previous, next) {
+        if (next && previous != true && _touchOverlayVisible) {
+          _scheduleAutoHideIfMobile();
+        }
+      },
+    );
+
     final slot = ref.watch(
       slotsProvider.select((slots) => slots[widget.slotId]),
     );

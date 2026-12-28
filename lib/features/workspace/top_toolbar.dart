@@ -1,0 +1,199 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/models/layout_state.dart';
+
+/// 主工作区顶部工具栏：布局切换、自由网格入口、多路音频策略、一键静音、剪贴板检测、收起与设置
+class WorkspaceTopToolbar extends StatelessWidget {
+  const WorkspaceTopToolbar({
+    super.key,
+    required this.layout,
+    required this.audioPolicy,
+    required this.onLayoutChanged,
+    required this.onOpenGridDesigner,
+    required this.onAudioPolicyChanged,
+    required this.onSoloActive,
+    required this.onUnmuteAll,
+    required this.onExitFullscreen,
+    required this.onCheckClipboard,
+    required this.onCollapseToolbar,
+    required this.onOpenSettings,
+  });
+
+  final LayoutState layout;
+  final AudioPolicy audioPolicy;
+  final ValueChanged<SplitLayoutType> onLayoutChanged;
+  final VoidCallback onOpenGridDesigner;
+  final ValueChanged<AudioPolicy> onAudioPolicyChanged;
+  final VoidCallback onSoloActive;
+  final VoidCallback onUnmuteAll;
+  final VoidCallback onExitFullscreen;
+  final VoidCallback onCheckClipboard;
+  final VoidCallback onCollapseToolbar;
+  final VoidCallback onOpenSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: const BoxDecoration(
+        color: Color(0xFF131720),
+        border: Border(
+          bottom: BorderSide(color: Color(0xFF232936)),
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.grid_view_rounded,
+                    size: 20,
+                    color: Color(0xFF3B82F6),
+                  ),
+                  const SizedBox(width: 8),
+                  const Text(
+                    'SplitScreenPlayer',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.2,
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  if (layout.fullscreenSlotId != null) ...[
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        textStyle: const TextStyle(fontSize: 12),
+                      ),
+                      onPressed: onExitFullscreen,
+                      icon: const Icon(Icons.fullscreen_exit_rounded, size: 16),
+                      label: Text(
+                        '退出窗口 ${layout.fullscreenSlotId! + 1} 全屏 (Esc)',
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                  ],
+                  SegmentedButton<SplitLayoutType>(
+                    showSelectedIcon: false,
+                    style: ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                      textStyle: WidgetStateProperty.all(
+                        const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    segments: const [
+                      ButtonSegment(
+                        value: SplitLayoutType.twoEqual,
+                        icon: Icon(Icons.view_column_outlined, size: 16),
+                        label: Text('2窗分屏'),
+                      ),
+                      ButtonSegment(
+                        value: SplitLayoutType.threeEqual,
+                        icon: Icon(Icons.view_week_outlined, size: 16),
+                        label: Text('3窗等分'),
+                      ),
+                      ButtonSegment(
+                        value: SplitLayoutType.masterDetail,
+                        icon: Icon(Icons.dashboard_outlined, size: 16),
+                        label: Text('3窗主从'),
+                      ),
+                      ButtonSegment(
+                        value: SplitLayoutType.customGrid,
+                        icon: Icon(Icons.grid_on_rounded, size: 16),
+                        label: Text('自由网格'),
+                      ),
+                    ],
+                    selected: {layout.layoutType},
+                    onSelectionChanged: (selection) =>
+                        onLayoutChanged(selection.first),
+                  ),
+                  if (layout.layoutType == SplitLayoutType.customGrid) ...[
+                    const SizedBox(width: 8),
+                    FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        textStyle: const TextStyle(fontSize: 12),
+                      ),
+                      onPressed: onOpenGridDesigner,
+                      icon: const Icon(Icons.tune_rounded, size: 16),
+                      label: Text(
+                        '设计网格 (${layout.gridRows}×${layout.gridColumns} · ${layout.gridCells.length}窗)',
+                      ),
+                    ),
+                  ],
+                  const SizedBox(width: 12),
+                  SegmentedButton<AudioPolicy>(
+                    showSelectedIcon: false,
+                    style: ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                      textStyle: WidgetStateProperty.all(
+                        const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    segments: const [
+                      ButtonSegment(
+                        value: AudioPolicy.allActive,
+                        icon: Icon(Icons.surround_sound_outlined, size: 16),
+                        label: Text('全部出声'),
+                      ),
+                      ButtonSegment(
+                        value: AudioPolicy.activeOnly,
+                        icon: Icon(Icons.spatial_audio_off_outlined, size: 16),
+                        label: Text('仅激活窗口'),
+                      ),
+                    ],
+                    selected: {audioPolicy},
+                    onSelectionChanged: (selection) =>
+                        onAudioPolicyChanged(selection.first),
+                  ),
+                  const SizedBox(width: 10),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      textStyle: const TextStyle(fontSize: 12),
+                    ),
+                    onPressed: onSoloActive,
+                    icon: const Icon(Icons.volume_off_outlined, size: 16),
+                    label: Text('静音其他 (保留窗口 ${layout.activeSlotId + 1})'),
+                  ),
+                  const SizedBox(width: 6),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      textStyle: const TextStyle(fontSize: 12),
+                    ),
+                    onPressed: onUnmuteAll,
+                    child: const Text('全部取消静音'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            tooltip: '检测剪贴板视频链接',
+            visualDensity: VisualDensity.compact,
+            onPressed: onCheckClipboard,
+            icon: const Icon(Icons.content_paste_go_rounded, size: 19),
+          ),
+          IconButton(
+            tooltip: '收起顶部工具栏 (T)',
+            visualDensity: VisualDensity.compact,
+            onPressed: onCollapseToolbar,
+            icon: const Icon(Icons.keyboard_arrow_up_rounded),
+          ),
+          IconButton(
+            tooltip: '设置与常用视频源',
+            visualDensity: VisualDensity.compact,
+            onPressed: onOpenSettings,
+            icon: const Icon(Icons.settings_outlined),
+          ),
+        ],
+      ),
+    );
+  }
+}

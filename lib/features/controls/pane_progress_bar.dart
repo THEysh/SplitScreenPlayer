@@ -1,0 +1,134 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:media_kit/media_kit.dart';
+
+import '../../core/utils/time_formatter.dart';
+import '../../providers/slot_providers.dart';
+
+/// 独立抽离的进度条组件：按 250ms 节流刷新，仅局部重绘不拖累父树
+class PaneProgressBar extends ConsumerStatefulWidget {
+  const PaneProgressBar({
+    super.key,
+    required this.slotId,
+    required this.player,
+  });
+
+  final int slotId;
+  final Player player;
+
+  @override
+  ConsumerState<PaneProgressBar> createState() => _PaneProgressBarState();
+}
+
+class _PaneProgressBarState extends ConsumerState<PaneProgressBar> {
+  double? _draggingSeconds;
+  late Stream<Duration> _throttledPositionStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _throttledPositionStream = _buildThrottledStream(widget.player);
+  }
+
+  @override
+  void didUpdateWidget(covariant PaneProgressBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.player != widget.player) {
+      _throttledPositionStream = _buildThrottledStream(widget.player);
+    }
+  }
+
+  Stream<Duration> _buildThrottledStream(Player player) {
+    return player.stream.position.distinct(
+      (prev, next) =>
+          (prev.inMilliseconds ~/ 250) == (next.inMilliseconds ~/ 250),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final slotsNotifier = ref.read(slotsProvider.notifier);
+
+    return StreamBuilder<Duration>(
+      stream: widget.player.stream.duration,
+      initialData: widget.player.state.duration,
+      builder: (context, durationSnap) {
+        final duration = durationSnap.data ?? Duration.zero;
+        final maxSeconds = duration.inMilliseconds > 0
+            ? duration.inMilliseconds / 1000.0
+            : 0.0;
+
+        return StreamBuilder<Duration>(
+          stream: _throttledPositionStream,
+          initialData: widget.player.state.position,
+          builder: (context, positionSnap) {
+            final rawPosition = positionSnap.data ?? Duration.zero;
+            final currentSeconds = _draggingSeconds ??
+                (rawPosition.inMilliseconds / 1000.0)
+                    .clamp(0.0, maxSeconds > 0 ? maxSeconds : 0.0);
+            final displayPosition = Duration(
+              milliseconds: (currentSeconds * 1000).round(),
+            );
+
+            return Row(
+              children: [
+                Text(
+                  formatDuration(displayPosition),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Colors.white70,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+                Expanded(
+                  child: SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      trackHeight: 3,
+                      thumbShape: const RoundSliderThumbShape(
+                        enabledThumbRadius: 6,
+                      ),
+                      overlayShape: const RoundSliderOverlayShape(
+                        overlayRadius: 12,
+                      ),
+                    ),
+                    child: Slider(
+                      value: maxSeconds > 0
+                          ? currentSeconds.clamp(0.0, maxSeconds)
+                          : 0.0,
+                      max: maxSeconds > 0 ? maxSeconds : 1.0,
+                      onChangeStart: maxSeconds > 0
+                          ? (value) => setState(() => _draggingSeconds = value)
+                          : null,
+                      onChanged: maxSeconds > 0
+                          ? (value) => setState(() => _draggingSeconds = value)
+                          : null,
+                      onChangeEnd: maxSeconds > 0
+                          ? (value) {
+                              setState(() => _draggingSeconds = null);
+                              slotsNotifier.seek(
+                                widget.slotId,
+                                Duration(
+                                  milliseconds: (value * 1000).round(),
+                                ),
+                              );
+                            }
+                          : null,
+                    ),
+                  ),
+                ),
+                Text(
+                  formatDuration(duration),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Colors.white70,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+}

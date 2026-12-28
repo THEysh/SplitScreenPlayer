@@ -44,8 +44,15 @@ int? resolveNextIndexAfterCompletion(SlotState slot) {
 /// 统一管理 3 个固定槽位的播放状态、队列调度、字幕/倍速/截图、事件订阅与多路音频混音
 class SlotsNotifier extends Notifier<List<SlotState>> {
   final Map<int, List<StreamSubscription<dynamic>>> _subscriptions = {};
+  final Map<int, int> _openGeneration = {};
   Timer? _sessionSaveTimer;
   bool _initialized = false;
+
+  int _bumpGeneration(int slotId) {
+    final next = (_openGeneration[slotId] ?? 0) + 1;
+    _openGeneration[slotId] = next;
+    return next;
+  }
 
   @override
   List<SlotState> build() {
@@ -137,11 +144,13 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
       );
 
       if (nextIndex >= 0) {
-        final item = validItems[nextIndex];
-        final instance = _pool.ensureSlot(saved.slotId);
-        _bindPlayerStreamsIfNeeded(saved.slotId, instance);
-        await _applyEffectiveVolume(saved.slotId);
-        await instance.player.open(Media(item.uri), play: false);
+        await _openAtIndex(
+          slotId: saved.slotId,
+          playlist: validItems,
+          index: nextIndex,
+          autoPlay: false,
+          activateSlot: false,
+        );
       }
     }
   }
@@ -379,22 +388,26 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
   Future<String?> captureScreenshot(int slotId) async {
     final instance = _pool.getSlotOrNull(slotId);
     if (instance == null || !state[slotId].hasMedia) return null;
-    final bytes = await instance.player.screenshot();
-    if (bytes == null || bytes.isEmpty) return null;
+    try {
+      final bytes = await instance.player.screenshot();
+      if (bytes == null || bytes.isEmpty) return null;
 
-    final dir = _resolveScreenshotDirectory();
-    if (!dir.existsSync()) {
-      dir.createSync(recursive: true);
+      final dir = _resolveScreenshotDirectory();
+      if (!dir.existsSync()) {
+        dir.createSync(recursive: true);
+      }
+      final ts = DateTime.now()
+          .toIso8601String()
+          .replaceAll(':', '-')
+          .replaceAll('.', '-');
+      final file = File(
+        '${dir.path}${Platform.pathSeparator}slot${slotId + 1}_$ts.png',
+      );
+      await file.writeAsBytes(bytes, flush: true);
+      return file.path;
+    } catch (_) {
+      return null;
     }
-    final ts = DateTime.now()
-        .toIso8601String()
-        .replaceAll(':', '-')
-        .replaceAll('.', '-');
-    final file = File(
-      '${dir.path}${Platform.pathSeparator}slot${slotId + 1}_$ts.png',
-    );
-    await file.writeAsBytes(bytes, flush: true);
-    return file.path;
   }
 
   /// 调节单个窗口的独立音量（0 ~ 100）
@@ -440,8 +453,9 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
     _scheduleSessionSave();
   }
 
-  /// 关闭并清空某个窗口的视频源
+  /// 关闭并清空某个窗口的视频源（同时使进行中的异步解析失效，防止旧流反写）
   Future<void> clearSlot(int slotId) async {
+    _bumpGeneration(slotId);
     final instance = _pool.getSlotOrNull(slotId);
     if (instance != null) {
       await instance.player.stop();
@@ -468,7 +482,9 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
     required List<MediaItem> playlist,
     required int index,
     required bool autoPlay,
+    bool activateSlot = true,
   }) async {
+    final generation = _bumpGeneration(slotId);
     final item = playlist[index];
     final instance = _pool.ensureSlot(slotId);
     _bindPlayerStreamsIfNeeded(slotId, instance);
@@ -486,7 +502,9 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
       ),
     );
 
-    ref.read(layoutProvider.notifier).setActiveSlot(slotId);
+    if (activateSlot) {
+      ref.read(layoutProvider.notifier).setActiveSlot(slotId);
+    }
 
     var playUrl = item.uri;
     var headers = item.httpHeaders;
@@ -495,6 +513,9 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
     if (resolver.canResolve(item.uri)) {
       try {
         final resolved = await resolver.resolve(item.uri);
+        // 若解析期间该槽位已被切源或关闭，立即丢弃过期结果防止竞态覆盖
+        if (_openGeneration[slotId] != generation) return;
+
         playUrl = resolved.url;
         headers = resolved.httpHeaders;
 
@@ -514,6 +535,7 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
           );
         }
       } catch (e) {
+        if (_openGeneration[slotId] != generation) return;
         _updateSlot(
           slotId,
           (slot) => slot.copyWith(
@@ -525,6 +547,8 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
       }
     }
 
+    if (_openGeneration[slotId] != generation) return;
+
     await _applyEffectiveVolume(slotId);
     await instance.player.setRate(state[slotId].playbackRate);
     await instance.player.open(
@@ -534,6 +558,7 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
       ),
       play: autoPlay,
     );
+    if (_openGeneration[slotId] != generation) return;
     await _applyEffectiveVolume(slotId);
     _scheduleSessionSave();
   }
@@ -658,12 +683,15 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
   }
 
   Directory _resolveScreenshotDirectory() {
-    final home = Platform.environment['USERPROFILE'] ??
-        Platform.environment['HOME'];
-    if (home != null && home.isNotEmpty) {
-      return Directory(
-        '$home${Platform.pathSeparator}Pictures${Platform.pathSeparator}SplitScreenPlayer',
-      );
+    // 移动端（iOS/Android）沙盒不允许直接写 HOME/Pictures，统一落盘到合法临时目录
+    if (!kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
+      final home = Platform.environment['USERPROFILE'] ??
+          Platform.environment['HOME'];
+      if (home != null && home.isNotEmpty) {
+        return Directory(
+          '$home${Platform.pathSeparator}Pictures${Platform.pathSeparator}SplitScreenPlayer',
+        );
+      }
     }
     return Directory(
       '${Directory.systemTemp.path}${Platform.pathSeparator}SplitScreenPlayer',

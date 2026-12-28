@@ -6,9 +6,7 @@ final _sharedResolver = WebVideoResolver();
 String? extractVideoUrlFromText(String? rawText) {
   if (rawText == null || rawText.trim().isEmpty) return null;
 
-  // 清洗首尾引号与内部换行
   final cleaned = rawText.trim().replaceAll(RegExp(r'[\r\n]+'), ' ');
-
   final urlMatch = RegExp(r'https?://[^\s"“”' "'" r'<>]+', caseSensitive: false)
       .firstMatch(cleaned);
   if (urlMatch == null) return null;
@@ -17,7 +15,6 @@ String? extractVideoUrlFromText(String? rawText) {
   final uri = Uri.tryParse(candidate);
   if (uri == null || !uri.hasScheme || uri.host.isEmpty) return null;
 
-  // 支持 B站 & Twitter/X 网页链接直接识别
   if (_sharedResolver.canResolve(candidate)) {
     return candidate;
   }
@@ -51,22 +48,13 @@ String? extractVideoUrlFromText(String? rawText) {
       lowerFull.contains('video.mkv') ||
       lowerFull.contains('video.mp4');
 
-  if (hasVideoExt || hasStreamHint) {
-    return candidate;
-  }
-  return null;
+  return (hasVideoExt || hasStreamHint) ? candidate : null;
 }
 
 /// 从视频链接中提取简短展示名
 String summarizeVideoUrl(String url) {
-  if (_sharedResolver.isBilibiliUrl(url)) {
-    final bv = RegExp(r'BV[0-9A-Za-z]{10}').firstMatch(url)?.group(0);
-    return bv != null ? 'B站 · $bv' : 'B站视频链接';
-  }
-  final tweetId = _sharedResolver.extractTwitterStatusId(url);
-  if (tweetId != null) {
-    return 'X/Twitter · #$tweetId';
-  }
+  final resolvedSummary = _sharedResolver.summarize(url);
+  if (resolvedSummary != null) return resolvedSummary;
 
   final uri = Uri.tryParse(url);
   if (uri == null) return url;
