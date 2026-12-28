@@ -30,8 +30,9 @@
 - **丰富的视频源与开源解析生态**：
   - **本地 & 私有库**：本地视频（MP4/MKV/MOV/AVI/FLV/WebM 等，桌面端支持直接拖放多选）、Jellyfin / Emby / NAS 局域网直链（已针对 HTTP/1.0 MKV 做防断流重连优化）；
   - **IPTV / M3U 频道管理**：兼容标准 `#EXTM3U`（含分组、`#EXTVLCOPT` 请求头）与常见 TXT 频道表，支持本地导入、在线订阅、分组筛选、搜索与**勾选多路一键填满当前可见窗口**；
-  - **网页视频直连 + 自动降级链**：内置 B站视频、B站直播、Twitter/X（`FxTwitter`/`VxTwitter`）、YouTube（开源 `youtube_explode_dart`）；支持**桌面端本机 `yt-dlp`** 兜底（斗鱼/虎牙/Twitch/抖音/小红书等上千站）与**全端开源 `Cobalt` 远程解析网关**（iOS/Android 免重签同步更新）；
-  - **剪贴板智能一键入窗**：从 Jellyfin / VLC / B站 / X / YouTube 复制链接切回 App，顶部自动弹出轻提示条一键入窗或下载。
+  - **网页视频直连 + 自动降级链**：内置 B站视频、B站直播、虎牙直播（纯 Dart `wsSecret` 动态重签）、Twitter/X（`FxTwitter`/`VxTwitter`）、YouTube（开源 `youtube_explode_dart`）及站内直出解析器；支持**桌面端本机 `yt-dlp`** 兜底（自动探测 WinGet/Scoop/Homebrew 路径）与**全端开源 `Cobalt` 远程解析网关**（iOS/Android 免重签同步更新）；
+  - **跨平台 Cookie 凭证 & 清晰度上限 & 系统代理**：支持粘贴或导入 Netscape Cookie 跨端安全注入解析请求，可统一设置全局清晰度上限（最高 / 1080p / 720p / 480p）并自动跟随系统代理；设置页提供「支持的视频源」实时就绪状态总览卡片；
+  - **剪贴板智能一键入窗**：从 Jellyfin / VLC / B站 / 虎牙 / X / YouTube 复制链接切回 App，顶部自动弹出轻提示条一键入窗或下载。
 - **独立播放与多路音频混音**：
   - 每窗独立播放/暂停、250ms 局部节流进度条、倍速（`0.5x ~ 2.0x`）、画面比例（适应/裁剪/拉伸）、内嵌与外挂字幕（`.srt`/`.ass`/`.vtt`）、视频帧截图与后台流式离线下载；
   - 直播流自动展示红色 `● LIVE 直播中` 徽章与一键刷新重连，并拦截误下载；
@@ -53,26 +54,26 @@
 | :---: |
 | ![Windows 主界面](docs/screenshots/win-main.png) |
 
-> **说明**：以上为 Windows 10 实际运行截图。`v1.1.0` 新增的「自由网格设计页」「IPTV 多选填窗面板」「设置页开源解析引擎与版本更新卡片」可在安装最新版后直接体验，后续将陆续补充更多桌面实机截图。
+> **说明**：以上为 Windows 10 实际运行截图。`v1.2.2` 新增的「自由网格设计页」「IPTV 多选填窗面板」「Cookie 凭证与清晰度上限」「支持的视频源状态总览与版本更新卡片」可在安装最新版后直接体验，后续将陆续补充更多桌面实机截图。
 
 ### iOS 与 Android 移动端截图说明
 
 | 平台 | 当前截图状态 | 原因与替代说明 |
 | :--- | :--- | :--- |
-| **iOS (iPhone / iPad)** | 暂缺 `v1.1.0` 真机截图 | 本版本在 Windows 宿主机完成开发并通过云端 CI（GitHub Actions / Codemagic）打包，当前构建环境无已连接的物理 iPhone，按规范不伪造设备截图。安装 `v1.1.0` IPA 后欢迎补充至 `docs/screenshots/ios-main.png` 与 `docs/screenshots/ios-settings-update.png`。 |
-| **Android** | 暂缺 `v1.1.0` 真机截图 | 当前宿主机未配置 Android 模拟器与连接真机，按规范不伪造截图。安装 `v1.1.0` APK 后欢迎补充至 `docs/screenshots/android-main.png` 与 `docs/screenshots/android-update.png`。 |
+| **iOS (iPhone / iPad)** | 暂缺 `v1.2.2` 真机截图 | 本版本在 Windows 宿主机完成开发并通过云端 CI（GitHub Actions / Codemagic）打包，当前构建环境无已连接的物理 iPhone，按规范不伪造设备截图。安装 `v1.2.2` IPA 后欢迎补充至 `docs/screenshots/ios-main.png` 与 `docs/screenshots/ios-settings-update.png`。 |
+| **Android** | 暂缺 `v1.2.2` 真机截图 | 当前宿主机未配置 Android 模拟器与连接真机，按规范不伪造截图。安装 `v1.2.2` APK 后欢迎补充至 `docs/screenshots/android-main.png` 与 `docs/screenshots/android-update.png`。 |
 
 ---
 
 ## 📦 三端支持与安装说明
 
-所有版本均发布在 **[GitHub Releases](https://github.com/THEysh/SplitScreenPlayer/releases)**（最新稳定版：`v1.1.0`）。
+所有版本均发布在 **[GitHub Releases](https://github.com/THEysh/SplitScreenPlayer/releases)**（最新稳定版：`v1.2.2`）。
 
 | 平台 | 最低系统要求 | 安装包产物 | 获取与安装方式 |
 | :--- | :--- | :--- | :--- |
-| **Windows** | Windows 10 / 11 (x64) | `SplitScreenPlayer-v1.1.0-windows-x64.zip` | 在 [v1.1.0 Release](https://github.com/THEysh/SplitScreenPlayer/releases/tag/v1.1.0) 下载 ZIP，解压至任意无中文/只读权限限制目录，双击 `split_screen_player.exe` 即可运行。 |
-| **iOS** | iOS 13.0+ (iPhone / iPad) | `SplitScreenPlayer-v1.1.0-ios-unsigned.ipa` | 1. 在 [v1.1.0 Release](https://github.com/THEysh/SplitScreenPlayer/releases/tag/v1.1.0)（或 Codemagic 构建产物）下载未签名 `.ipa`；<br>2. 使用 **Sideloadly / AltStore / SideStore** 登录免费 Apple ID 签名安装；<br>3. 首次打开前前往 iPhone `设置 → 通用 → VPN与设备管理` 信任开发者证书。详细图文见 [docs/ios_ci_guide.md](docs/ios_ci_guide.md)。 |
-| **Android** | Android 7.0 (API 24)+ | `SplitScreenPlayer-v1.1.0-android-release.apk` | 在 GitHub Releases 或 Codemagic `android-release-apk` 工作流下载 `.apk`，在手机端点击安装（首次需授予「允许安装未知来源应用」权限）。 |
+| **Windows** | Windows 10 / 11 (x64) | `SplitScreenPlayer-v1.2.2-windows-x64.zip` | 在 [v1.2.2 Release](https://github.com/THEysh/SplitScreenPlayer/releases/tag/v1.2.2) 下载 ZIP，解压至任意无中文/只读权限限制目录，双击 `split_screen_player.exe` 即可运行。 |
+| **iOS** | iOS 13.0+ (iPhone / iPad) | `SplitScreenPlayer-v1.2.2-ios-unsigned.ipa` | 1. 在 [v1.2.2 Release](https://github.com/THEysh/SplitScreenPlayer/releases/tag/v1.2.2)（或 Codemagic 构建产物）下载未签名 `.ipa`；<br>2. 使用 **Sideloadly / AltStore / SideStore** 登录免费 Apple ID 签名安装；<br>3. 首次打开前前往 iPhone `设置 → 通用 → VPN与设备管理` 信任开发者证书。详细图文见 [docs/ios_ci_guide.md](docs/ios_ci_guide.md)。 |
+| **Android** | Android 7.0 (API 24)+ | `SplitScreenPlayer-v1.2.2-android-release.apk` | 在 [v1.2.2 Release](https://github.com/THEysh/SplitScreenPlayer/releases/tag/v1.2.2) 或 GitHub Actions `Build Android APK` 产物中下载 `.apk`，在手机端点击安装（首次需授予「允许安装未知来源应用」权限）。 |
 
 ---
 
@@ -179,7 +180,7 @@ flutter build ios --release --no-codesign
 欢迎提交 Issue 反馈问题、提出新特性建议或直接发起 Pull Request！
 
 1. Fork 本仓库并创建特性分支（如 `feat/webdav-browser` 或 `fix/android-pip`）；
-2. 遵循项目分层规范：`core/` 不依赖 `providers/` 或 `features/`，平台差异调用统一收口到 `core/services/`；
+2. 遵循项目开发设计规范（详见 [docs/development_standards.md](docs/development_standards.md)）：`core/` 不依赖 `providers/` 或 `features/`，新增 `.dart` 文件 ≤ 300 行，单函数 ≤ 60 行，平台差异调用统一收口到 `core/services/`；
 3. 提交前请确保 `flutter analyze` **0 issues** 且 `flutter test` 全部通过；
 4. Commit 信息建议使用 Conventional Commits 风格（如 `feat: ...`、`fix: ...`、`docs: ...`），PR 描述中注明测试验证方式与影响范围。
 

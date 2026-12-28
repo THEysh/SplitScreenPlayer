@@ -27,10 +27,10 @@ jobs:
             ## SplitScreenPlayer ${{ github.ref_name }}
 
             ### 主要更新
-            - **设置页版本与自动更新（Win / iOS / Android）**：读取各端原生版本号，默认检查 GitHub Releases，内置延迟探测与「GitHub 直连 ↔ 镜像源」双向自动回退（镜像地址/探测超时/探测方式均可配置）。
-            - **IPTV / M3U 频道管理与多路一键填窗**：兼容标准 `#EXTM3U` 与 TXT 直播源，支持分组筛选、搜索、多选一键填满当前分屏/网格，直播流自动展示 `LIVE` 徽章与刷新重连。
-            - **开源多平台视频解析体系**：B站 / X 升级自动降级责任链，新增 B站直播、开源 `youtube_explode_dart`（YouTube）、桌面 `yt-dlp` 兜底与全端 `Cobalt` 远程解析网关。
-            - **跨平台体验增强**：移动端并发硬解路数上限保护（防爆内存）、触控横滑快进 HUD、屏幕方向锁定；桌面端下载记录与截图一键定位所在目录。
+            - **跨平台 Cookie 凭证管理 & 清晰度上限**：支持粘贴 / 导入 Netscape Cookie 跨端持久化并按域安全注入各解析器；支持设置全局清晰度上限（最高 / 1080p / 720p / 480p）并联动 B站、`yt-dlp`、Cobalt 与站内解析器。
+            - **多源解析扩展与状态总览**：新增虎牙直播纯 Dart 动态重签解析（全端可用）、系统代理自动探测与站内直出解析器；设置页新增「支持的视频源」实时状态总览卡片。
+            - **6 项核心性能优化**：主动关闭槽位彻底释放 `libmpv` 与 GPU 纹理、拖拽分割条零顶栏重建、会话恢复与 IPTV 多选填窗并发起播、大型 IPTV 列表 O(1) 勾选缓存与 `yt-dlp` 自动路径探测。
+            - **版本显示与网络自适应更新（Win / iOS / Android）**：内置 GitHub 直连 ↔ 镜像源双向自动回退更新引擎，Android CI 升级 JDK 21 同步输出全三端产物。
 
             ### 平台安装说明
             - **Windows**：下载 `*-windows-x64.zip` 解压后运行 `split_screen_player.exe`。
@@ -70,7 +70,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
