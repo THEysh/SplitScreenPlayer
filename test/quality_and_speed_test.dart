@@ -1,8 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:split_screen_player/core/models/media_quality_option.dart';
 import 'package:split_screen_player/core/models/slot_state.dart';
 import 'package:split_screen_player/core/models/video_quality.dart';
+import 'package:split_screen_player/features/controls/pane_gesture_feedback.dart';
 import 'package:split_screen_player/providers/clipboard_banner_provider.dart';
 import 'package:split_screen_player/core/services/resolvers/bilibili_dash_parser.dart';
 import 'package:split_screen_player/core/services/resolvers/cobalt_api_resolver.dart';
@@ -229,6 +231,22 @@ void main() {
       expect(slot.rotationDegrees, 270);
       slot = slot.copyWith(rotationQuarterTurns: slot.rotationQuarterTurns + 1);
       expect(slot.rotationDegrees, 0);
+    });
+
+    testWidgets('PaneGestureFeedback renders long-press 2.0x and double-tap delta', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: PaneGestureFeedback(
+              isLongPressBoosting: true,
+              boostRate: 2.0,
+              doubleTapDeltaSeconds: 20,
+            ),
+          ),
+        ),
+      );
+      expect(find.text('2.0x 快进中'), findsOneWidget);
+      expect(find.text('+20s'), findsOneWidget);
     });
   });
 }

@@ -376,6 +376,16 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
     }
   }
 
+  /// 临时倍速快进（如长按画面/方向键 2.0x），传 null 时自动恢复槽位原定倍速
+  Future<void> setTemporaryRate(int slotId, double? temporaryRate) async {
+    final instance = _pool.getSlotOrNull(slotId);
+    if (instance == null) return;
+    final target = temporaryRate != null
+        ? temporaryRate.clamp(0.25, 3.0)
+        : state[slotId].playbackRate;
+    await instance.player.setRate(target);
+  }
+
   /// 切换画面比例适配（适应 / 裁剪 / 拉伸）
   void cycleAspectFit(int slotId) {
     _updateSlot(slotId, (slot) => slot.copyWith(fit: slot.fit.next));

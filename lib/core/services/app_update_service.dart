@@ -202,6 +202,8 @@ class AppUpdateService {
       'ios' => findByExt(['.ipa']),
       'macos' => findByExt(['.dmg', '.zip'], keyword: 'mac') ??
           findByExt(['.dmg']),
+      'linux' => findByExt(['.appimage', '.tar.gz', '.deb'], keyword: 'linux') ??
+          findByExt(['.appimage', '.tar.gz']),
       _ => null,
     };
   }

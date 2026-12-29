@@ -13,6 +13,7 @@ import '../../providers/layout_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/slot_providers.dart';
 import '../controls/media_source_dialog.dart';
+import '../controls/pane_gesture_feedback.dart';
 import '../controls/pane_overlay.dart';
 import '../playlist/playlist_sheet.dart';
 
@@ -30,18 +31,88 @@ class VideoPane extends ConsumerStatefulWidget {
 }
 
 class _VideoPaneState extends ConsumerState<VideoPane> {
+  static const int _doubleTapStepSeconds = 10;
+  static const double _longPressBoostRate = 2.0;
+
   bool _isHovered = false;
+  bool _isScrubbing = false;
+  bool _isLongPressBoosting = false;
   bool _isFileDraggingOver = false;
   bool _touchOverlayVisible = true;
   Timer? _autoHideTimer;
+  Timer? _doubleTapClearTimer;
   double _dragAccumulatedDx = 0;
   int? _seekGestureDeltaSeconds;
+  int? _doubleTapDeltaSeconds;
+  Offset? _lastDoubleTapLocalPos;
 
   bool get _isTouchDevice => PlatformActionsService.isMobile;
+
+  void _startLongPressBoost() {
+    if (_isLongPressBoosting) return;
+    ref.read(layoutProvider.notifier).setActiveSlot(widget.slotId);
+    setState(() => _isLongPressBoosting = true);
+    ref
+        .read(slotsProvider.notifier)
+        .setTemporaryRate(widget.slotId, _longPressBoostRate);
+  }
+
+  void _endLongPressBoost() {
+    if (!_isLongPressBoosting) return;
+    setState(() => _isLongPressBoosting = false);
+    ref.read(slotsProvider.notifier).setTemporaryRate(widget.slotId, null);
+  }
+
+  void _handleDoubleTapInPane(double paneWidth, {required bool isLive}) {
+    ref.read(layoutProvider.notifier).setActiveSlot(widget.slotId);
+    final dx = _lastDoubleTapLocalPos?.dx;
+    if (isLive || dx == null || paneWidth <= 0) {
+      ref.read(slotsProvider.notifier).playOrPause(widget.slotId);
+      return;
+    }
+    final third = paneWidth / 3.0;
+    if (dx < third) {
+      _applyDoubleTapSeek(-_doubleTapStepSeconds);
+    } else if (dx > third * 2) {
+      _applyDoubleTapSeek(_doubleTapStepSeconds);
+    } else {
+      ref.read(slotsProvider.notifier).playOrPause(widget.slotId);
+    }
+  }
+
+  void _applyDoubleTapSeek(int step) {
+    _doubleTapClearTimer?.cancel();
+    final sameDir = _doubleTapDeltaSeconds != null &&
+        (_doubleTapDeltaSeconds!.sign == step.sign);
+    final next = sameDir ? (_doubleTapDeltaSeconds! + step) : step;
+    setState(() => _doubleTapDeltaSeconds = next);
+    ref
+        .read(slotsProvider.notifier)
+        .seekRelative(widget.slotId, Duration(seconds: step));
+    _doubleTapClearTimer = Timer(const Duration(milliseconds: 850), () {
+      if (mounted) setState(() => _doubleTapDeltaSeconds = null);
+    });
+  }
+
+  void _handleScrubbingChanged(bool scrubbing) {
+    if (_isScrubbing == scrubbing) return;
+    setState(() => _isScrubbing = scrubbing);
+    if (scrubbing) {
+      // 拖曳进度/音量时立即激活当前窗口并暂停自动隐藏定时器，防止中途失焦断触
+      ref.read(layoutProvider.notifier).setActiveSlot(widget.slotId);
+      _autoHideTimer?.cancel();
+    } else if (_touchOverlayVisible) {
+      _scheduleAutoHideIfMobile();
+    }
+  }
 
   @override
   void dispose() {
     _autoHideTimer?.cancel();
+    _doubleTapClearTimer?.cancel();
+    if (_isLongPressBoosting) {
+      ref.read(slotsProvider.notifier).setTemporaryRate(widget.slotId, null);
+    }
     super.dispose();
   }
 
@@ -134,139 +205,141 @@ class _VideoPaneState extends ConsumerState<VideoPane> {
       return MouseRegion(
         onEnter: (_) => setState(() => _isHovered = true),
         onExit: (_) => setState(() => _isHovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () {
-            ref.read(layoutProvider.notifier).setActiveSlot(widget.slotId);
-            if (slot.hasMedia) {
-              setState(() => _touchOverlayVisible = !_touchOverlayVisible);
-              if (_touchOverlayVisible) {
-                _scheduleAutoHideIfMobile();
-              } else {
-                _autoHideTimer?.cancel();
-              }
-            }
-          },
-          onDoubleTap: () {
-            ref.read(layoutProvider.notifier).setActiveSlot(widget.slotId);
-            if (slot.hasMedia) {
-              ref.read(slotsProvider.notifier).playOrPause(widget.slotId);
-            }
-          },
-          onHorizontalDragStart: (_isTouchDevice && slot.hasMedia)
-              ? (_) {
-                  _dragAccumulatedDx = 0;
-                  setState(() => _seekGestureDeltaSeconds = 0);
-                }
-              : null,
-          onHorizontalDragUpdate: (_isTouchDevice && slot.hasMedia)
-              ? (details) {
-                  _dragAccumulatedDx += details.delta.dx;
-                  final secs = (_dragAccumulatedDx / 6.0).round().clamp(-300, 300);
-                  if (secs != _seekGestureDeltaSeconds) {
-                    setState(() => _seekGestureDeltaSeconds = secs);
-                  }
-                }
-              : null,
-          onHorizontalDragEnd: (_isTouchDevice && slot.hasMedia)
-              ? (_) {
-                  final delta = _seekGestureDeltaSeconds;
-                  _dragAccumulatedDx = 0;
-                  setState(() => _seekGestureDeltaSeconds = null);
-                  if (delta != null && delta != 0) {
-                    ref.read(slotsProvider.notifier).seekRelative(
-                          widget.slotId,
-                          Duration(seconds: delta),
-                        );
-                  }
-                }
-              : null,
-          onHorizontalDragCancel: (_isTouchDevice && slot.hasMedia)
-              ? () {
-                  _dragAccumulatedDx = 0;
-                  setState(() => _seekGestureDeltaSeconds = null);
-                }
-              : null,
-          child: Container(
-            decoration: BoxDecoration(
-              color: const Color(0xFF0E131D),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: borderColor,
-                width: (isActive || _isFileDraggingOver || isSwapHovering)
-                    ? 1.5
-                    : 1.0,
-              ),
+        child: Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFF0E131D),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: borderColor,
+              width: (isActive || _isFileDraggingOver || isSwapHovering)
+                  ? 1.5
+                  : 1.0,
             ),
-            clipBehavior: Clip.antiAlias,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (slot.hasMedia && instance != null) ...[
-                  // 用 RepaintBoundary 隔离底层 GPU 视频纹理与上层 UI 重绘；RotatedBox 支持全端 90° 旋转
-                  RepaintBoundary(
-                    child: RotatedBox(
-                      quarterTurns: slot.rotationQuarterTurns,
-                      child: Video(
-                        controller: instance.controller,
-                        controls: NoVideoControls,
-                        fit: slot.fit.boxFit,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (slot.hasMedia && instance != null) ...[
+                // 将视频区的点击/三分区双击/长按2x/横滑手势放在视频层（PaneOverlay 的同级下层），
+                // 彻底隔离 iOS/Android 进度条 Slider 与外层手势竞争，且直播流自动屏蔽 seek 与倍速。
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isLive = slot.currentMedia?.isLive ?? false;
+                    return GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        ref
+                            .read(layoutProvider.notifier)
+                            .setActiveSlot(widget.slotId);
+                        setState(
+                          () => _touchOverlayVisible = !_touchOverlayVisible,
+                        );
+                        if (_touchOverlayVisible) {
+                          _scheduleAutoHideIfMobile();
+                        } else {
+                          _autoHideTimer?.cancel();
+                        }
+                      },
+                      onDoubleTapDown: (details) =>
+                          _lastDoubleTapLocalPos = details.localPosition,
+                      onDoubleTap: () => _handleDoubleTapInPane(
+                        constraints.maxWidth,
+                        isLive: isLive,
                       ),
-                    ),
-                  ),
-                  PaneOverlay(
-                    slot: slot,
-                    player: instance.player,
-                    visible: _isHovered || _touchOverlayVisible,
-                    isActive: isActive,
-                    onPickSource: () => _openSourceDialog(),
-                    onOpenPlaylist: _openPlaylistSheet,
-                    onClearSource: () => ref
-                        .read(slotsProvider.notifier)
-                        .clearSlot(widget.slotId),
-                  ),
-                ] else
-                  _buildEmptyState(slot: slot, isActive: isActive),
-                if (_seekGestureDeltaSeconds != null)
-                  IgnorePointer(
-                    child: Center(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xCC0D1117),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: const Color(0xFF3B82F6)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              _seekGestureDeltaSeconds! >= 0
-                                  ? Icons.fast_forward_rounded
-                                  : Icons.fast_rewind_rounded,
-                              size: 18,
-                              color: Colors.white,
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              _seekGestureDeltaSeconds == 0
-                                  ? '滑动调节进度'
-                                  : (_seekGestureDeltaSeconds! > 0
-                                      ? '+${_seekGestureDeltaSeconds}s'
-                                      : '${_seekGestureDeltaSeconds}s'),
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ],
+                      onLongPressStart: isLive ? null : (_) => _startLongPressBoost(),
+                      onLongPressEnd: isLive ? null : (_) => _endLongPressBoost(),
+                      onLongPressCancel: isLive ? null : _endLongPressBoost,
+                      onHorizontalDragStart:
+                          (_isTouchDevice && !isLive && !_isScrubbing)
+                              ? (_) {
+                                  _dragAccumulatedDx = 0;
+                                  setState(() => _seekGestureDeltaSeconds = 0);
+                                }
+                              : null,
+                      onHorizontalDragUpdate:
+                          (_isTouchDevice && !isLive && !_isScrubbing)
+                              ? (details) {
+                                  _dragAccumulatedDx += details.delta.dx;
+                                  final secs = (_dragAccumulatedDx / 6.0)
+                                      .round()
+                                      .clamp(-300, 300);
+                                  if (secs != _seekGestureDeltaSeconds) {
+                                    setState(
+                                      () => _seekGestureDeltaSeconds = secs,
+                                    );
+                                  }
+                                }
+                              : null,
+                      onHorizontalDragEnd:
+                          (_isTouchDevice && !isLive && !_isScrubbing)
+                              ? (_) {
+                                  final delta = _seekGestureDeltaSeconds;
+                                  _dragAccumulatedDx = 0;
+                                  setState(
+                                    () => _seekGestureDeltaSeconds = null,
+                                  );
+                                  if (delta != null && delta != 0) {
+                                    ref
+                                        .read(slotsProvider.notifier)
+                                        .seekRelative(
+                                          widget.slotId,
+                                          Duration(seconds: delta),
+                                        );
+                                  }
+                                }
+                              : null,
+                      onHorizontalDragCancel:
+                          (_isTouchDevice && !isLive && !_isScrubbing)
+                              ? () {
+                                  _dragAccumulatedDx = 0;
+                                  setState(
+                                    () => _seekGestureDeltaSeconds = null,
+                                  );
+                                }
+                              : null,
+                      // 用 RepaintBoundary 隔离底层 GPU 视频纹理与上层 UI 重绘；RotatedBox 支持全端 90° 旋转
+                      child: RepaintBoundary(
+                        child: RotatedBox(
+                          quarterTurns: slot.rotationQuarterTurns,
+                          child: Video(
+                            controller: instance.controller,
+                            controls: NoVideoControls,
+                            fit: slot.fit.boxFit,
+                          ),
                         ),
                       ),
-                    ),
+                    );
+                  },
+                ),
+                PaneOverlay(
+                  slot: slot,
+                  player: instance.player,
+                  visible: _isHovered || _touchOverlayVisible || _isScrubbing,
+                  isActive: isActive,
+                  onPickSource: () => _openSourceDialog(),
+                  onOpenPlaylist: _openPlaylistSheet,
+                  onClearSource: () => ref
+                      .read(slotsProvider.notifier)
+                      .clearSlot(widget.slotId),
+                  onScrubbingChanged: _handleScrubbingChanged,
+                ),
+              ] else
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => ref
+                      .read(layoutProvider.notifier)
+                      .setActiveSlot(widget.slotId),
+                  child: _buildEmptyState(slot: slot, isActive: isActive),
+                ),
+                if (_isLongPressBoosting ||
+                    _doubleTapDeltaSeconds != null ||
+                    _seekGestureDeltaSeconds != null)
+                  PaneGestureFeedback(
+                    isLongPressBoosting: _isLongPressBoosting,
+                    boostRate: _longPressBoostRate,
+                    doubleTapDeltaSeconds: _doubleTapDeltaSeconds,
+                    dragSeekDeltaSeconds: _seekGestureDeltaSeconds,
                   ),
                 if (isSwapHovering)
                   IgnorePointer(
@@ -283,7 +356,6 @@ class _VideoPaneState extends ConsumerState<VideoPane> {
               ],
             ),
           ),
-        ),
       );
     }
 

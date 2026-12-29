@@ -22,6 +22,7 @@ class PaneOverlay extends ConsumerWidget {
     required this.onPickSource,
     required this.onOpenPlaylist,
     required this.onClearSource,
+    this.onScrubbingChanged,
   });
 
   final SlotState slot;
@@ -31,6 +32,7 @@ class PaneOverlay extends ConsumerWidget {
   final VoidCallback onPickSource;
   final VoidCallback onOpenPlaylist;
   final VoidCallback onClearSource;
+  final ValueChanged<bool>? onScrubbingChanged;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -134,6 +136,7 @@ class PaneOverlay extends ConsumerWidget {
                   suppressedByPolicy: suppressedByPolicy,
                   isFullscreen: isFullscreen,
                   controlsVisible: showControls,
+                  onScrubbingChanged: onScrubbingChanged,
                 ),
               ],
             ),

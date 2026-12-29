@@ -32,6 +32,7 @@ class WorkspacePage extends ConsumerStatefulWidget {
 class _WorkspacePageState extends ConsumerState<WorkspacePage> {
   late final AppLifecycleListener _lifecycleListener;
   OrientationLockMode _orientationLock = OrientationLockMode.auto;
+  int? _keyboardBoostSlotId;
 
   @override
   void initState() {
@@ -218,18 +219,42 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
         const SingleActivator(LogicalKeyboardKey.arrowLeft): () {
           slotsNotifier.seekRelative(
             layout.activeSlotId,
-            const Duration(seconds: -5),
-          );
-        },
-        const SingleActivator(LogicalKeyboardKey.arrowRight): () {
-          slotsNotifier.seekRelative(
-            layout.activeSlotId,
-            const Duration(seconds: 5),
+            const Duration(seconds: -10),
           );
         },
       },
       child: Focus(
         autofocus: true,
+        onKeyEvent: (_, event) {
+          if (event.logicalKey != LogicalKeyboardKey.arrowRight) {
+            return KeyEventResult.ignored;
+          }
+          final slot = ref.read(slotsProvider)[layout.activeSlotId];
+          if (!slot.hasMedia || (slot.currentMedia?.isLive ?? false)) {
+            return KeyEventResult.ignored;
+          }
+          if (event is KeyRepeatEvent) {
+            if (_keyboardBoostSlotId == null) {
+              _keyboardBoostSlotId = layout.activeSlotId;
+              slotsNotifier.setTemporaryRate(layout.activeSlotId, 2.0);
+            }
+            return KeyEventResult.handled;
+          }
+          if (event is KeyUpEvent) {
+            final boosted = _keyboardBoostSlotId;
+            if (boosted != null) {
+              _keyboardBoostSlotId = null;
+              slotsNotifier.setTemporaryRate(boosted, null);
+            } else {
+              slotsNotifier.seekRelative(
+                layout.activeSlotId,
+                const Duration(seconds: 10),
+              );
+            }
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.handled;
+        },
         child: Scaffold(
           body: SafeArea(
             child: Stack(

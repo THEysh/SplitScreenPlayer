@@ -23,6 +23,7 @@ class PaneBottomBar extends ConsumerWidget {
     required this.suppressedByPolicy,
     required this.isFullscreen,
     this.controlsVisible = true,
+    this.onScrubbingChanged,
   });
 
   final SlotState slot;
@@ -31,6 +32,7 @@ class PaneBottomBar extends ConsumerWidget {
   final bool suppressedByPolicy;
   final bool isFullscreen;
   final bool controlsVisible;
+  final ValueChanged<bool>? onScrubbingChanged;
 
   static const _playbackRates = <double>[0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 
@@ -56,6 +58,7 @@ class PaneBottomBar extends ConsumerWidget {
               slotId: slot.slotId,
               player: player,
               isLive: slot.currentMedia?.isLive ?? false,
+              onScrubbingChanged: onScrubbingChanged,
             ),
           ),
           LayoutBuilder(
@@ -132,8 +135,12 @@ class PaneBottomBar extends ConsumerWidget {
                             value: slot.isMuted ? 0.0 : slot.userVolume,
                             min: 0,
                             max: 100,
+                            onChangeStart: (_) =>
+                                onScrubbingChanged?.call(true),
                             onChanged: (value) =>
                                 slotsNotifier.setVolume(slot.slotId, value),
+                            onChangeEnd: (_) =>
+                                onScrubbingChanged?.call(false),
                           ),
                         ),
                       ),

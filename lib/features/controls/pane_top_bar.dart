@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/models/layout_state.dart';
 import '../../core/models/slot_state.dart';
 import '../../providers/layout_provider.dart';
+import 'pane_more_menu.dart';
 
 /// 单窗口悬浮顶栏：拖拽换位徽章、标题、队列/换位/换源/关闭操作（窄格自动收纳至更多菜单）
 class PaneTopBar extends ConsumerWidget {
@@ -140,41 +141,7 @@ class PaneTopBar extends ConsumerWidget {
                     ),
                   ),
                 ),
-              if (isNarrow)
-                PopupMenuButton<String>(
-                  tooltip: '窗口操作',
-                  padding: EdgeInsets.zero,
-                  iconSize: 18,
-                  icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
-                  onSelected: (value) {
-                    if (value == 'playlist') {
-                      onOpenPlaylist();
-                    } else if (value == 'source') {
-                      onPickSource();
-                    } else if (value == 'clear') {
-                      onClearSource();
-                    } else {
-                      _handleSwapAction(ref, value);
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      value: 'playlist',
-                      child: Text('播放列表 (${slot.playlist.length})'),
-                    ),
-                    const PopupMenuItem(
-                      value: 'source',
-                      child: Text('更换视频源'),
-                    ),
-                    ..._buildSwapMenuItems(visibleOthers),
-                    const PopupMenuDivider(),
-                    const PopupMenuItem(
-                      value: 'clear',
-                      child: Text('关闭当前视频'),
-                    ),
-                  ],
-                )
-              else ...[
+              if (!isNarrow) ...[
                 IconButton(
                   tooltip: '播放列表 (${slot.playlist.length})',
                   iconSize: 18,
@@ -207,6 +174,16 @@ class PaneTopBar extends ConsumerWidget {
                     color: Colors.white,
                   ),
                 ),
+              ],
+              PaneMoreMenu(
+                slot: slot,
+                visibleOthers: visibleOthers,
+                isNarrow: isNarrow,
+                onPickSource: onPickSource,
+                onOpenPlaylist: onOpenPlaylist,
+                onClearSource: onClearSource,
+              ),
+              if (!isNarrow)
                 IconButton(
                   tooltip: '关闭当前视频',
                   iconSize: 18,
@@ -214,7 +191,6 @@ class PaneTopBar extends ConsumerWidget {
                   onPressed: onClearSource,
                   icon: const Icon(Icons.close_rounded, color: Colors.white70),
                 ),
-              ],
             ],
           );
         },

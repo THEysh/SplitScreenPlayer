@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 
+import '../../core/services/platform_actions_service.dart';
 import '../../core/utils/time_formatter.dart';
 import '../../providers/slot_providers.dart';
 
@@ -12,11 +13,15 @@ class PaneProgressBar extends ConsumerStatefulWidget {
     required this.slotId,
     required this.player,
     this.isLive = false,
+    this.onScrubbingChanged,
   });
 
   final int slotId;
   final Player player;
   final bool isLive;
+
+  /// 拖曳进度条起止回调：通知父级锁定浮层常亮并禁止外层手势抢占，防止拖曳失焦
+  final ValueChanged<bool>? onScrubbingChanged;
 
   @override
   ConsumerState<PaneProgressBar> createState() => _PaneProgressBarState();
@@ -25,11 +30,24 @@ class PaneProgressBar extends ConsumerStatefulWidget {
 class _PaneProgressBarState extends ConsumerState<PaneProgressBar> {
   double? _draggingSeconds;
   late Stream<Duration> _throttledPositionStream;
+  final FocusNode _noFocusNode = FocusNode(
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
 
   @override
   void initState() {
     super.initState();
     _throttledPositionStream = _buildThrottledStream(widget.player);
+  }
+
+  @override
+  void dispose() {
+    if (_draggingSeconds != null) {
+      widget.onScrubbingChanged?.call(false);
+    }
+    _noFocusNode.dispose();
+    super.dispose();
   }
 
   @override
@@ -125,28 +143,34 @@ class _PaneProgressBarState extends ConsumerState<PaneProgressBar> {
                   fontFeatures: const [FontFeature.tabularFigures()],
                 );
 
+                final isMobile = PlatformActionsService.isMobile;
                 return Row(
                   children: [
                     Text(formatDuration(displayPosition), style: timeStyle),
                     Expanded(
                       child: SliderTheme(
                         data: SliderTheme.of(context).copyWith(
-                          trackHeight: 3,
+                          trackHeight: isMobile ? 4 : 3,
                           thumbShape: RoundSliderThumbShape(
-                            enabledThumbRadius: ultraCompact ? 5 : 6,
+                            enabledThumbRadius:
+                                isMobile ? 8 : (ultraCompact ? 5 : 6),
                           ),
                           overlayShape: RoundSliderOverlayShape(
-                            overlayRadius: ultraCompact ? 10 : 12,
+                            overlayRadius:
+                                isMobile ? 16 : (ultraCompact ? 10 : 12),
                           ),
                         ),
                         child: Slider(
+                          focusNode: _noFocusNode,
                           value: maxSeconds > 0
                               ? currentSeconds.clamp(0.0, maxSeconds)
                               : 0.0,
                           max: maxSeconds > 0 ? maxSeconds : 1.0,
                           onChangeStart: maxSeconds > 0
-                              ? (value) =>
-                                  setState(() => _draggingSeconds = value)
+                              ? (value) {
+                                  widget.onScrubbingChanged?.call(true);
+                                  setState(() => _draggingSeconds = value);
+                                }
                               : null,
                           onChanged: maxSeconds > 0
                               ? (value) =>
@@ -155,6 +179,7 @@ class _PaneProgressBarState extends ConsumerState<PaneProgressBar> {
                           onChangeEnd: maxSeconds > 0
                               ? (value) {
                                   setState(() => _draggingSeconds = null);
+                                  widget.onScrubbingChanged?.call(false);
                                   slotsNotifier.seek(
                                     widget.slotId,
                                     Duration(
