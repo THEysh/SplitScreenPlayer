@@ -6,6 +6,7 @@ import 'package:split_screen_player/core/models/slot_state.dart';
 import 'package:split_screen_player/core/models/video_quality.dart';
 import 'package:split_screen_player/features/controls/pane_gesture_feedback.dart';
 import 'package:split_screen_player/providers/clipboard_banner_provider.dart';
+import 'package:split_screen_player/core/services/platform_actions_service.dart';
 import 'package:split_screen_player/core/services/resolvers/bilibili_dash_parser.dart';
 import 'package:split_screen_player/core/services/resolvers/cobalt_api_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/douyin_live_resolver.dart';
@@ -109,6 +110,117 @@ void main() {
       );
       expect(res.selected?.height, 1080);
       expect(res.selected?.videoUrl, 'https://cdn.example/1080_h264.mp4');
+    });
+
+    test('YouTube prefers m3u8_native video and original high HLS audio over https DASH', () {
+      final ytJson = <String, dynamic>{
+        'extractor': 'youtube',
+        'formats': [
+          {
+            'format_id': '140',
+            'url': 'https://rr1.googlevideo.com/audio_140.m4a',
+            'protocol': 'https',
+            'vcodec': 'none',
+            'acodec': 'mp4a.40.2',
+            'ext': 'm4a',
+            'abr': 129,
+          },
+          {
+            'format_id': '234-0',
+            'url': 'https://manifest.googlevideo.com/audio_ar_dub.m3u8',
+            'protocol': 'm3u8_native',
+            'vcodec': 'none',
+            'acodec': null,
+            'audio_ext': 'mp4',
+            'ext': 'mp4',
+            'format_note': 'العربية - dubbed-auto',
+          },
+          {
+            'format_id': '233',
+            'url': 'https://manifest.googlevideo.com/audio_low.m3u8',
+            'protocol': 'm3u8_native',
+            'vcodec': 'none',
+            'acodec': null,
+            'audio_ext': 'mp4',
+            'ext': 'mp4',
+            'format_note': 'Default, low',
+          },
+          {
+            'format_id': '234-20',
+            'url': 'https://manifest.googlevideo.com/audio_en_orig.m3u8',
+            'protocol': 'm3u8_native',
+            'vcodec': 'none',
+            'acodec': null,
+            'audio_ext': 'mp4',
+            'ext': 'mp4',
+            'format_note': 'American English - original (original)',
+            'language_preference': 10,
+          },
+          {
+            'format_id': '137',
+            'url': 'https://rr1.googlevideo.com/1080_https.mp4',
+            'protocol': 'https',
+            'vcodec': 'avc1.640028',
+            'acodec': 'none',
+            'height': 1080,
+            'fps': 30,
+            'tbr': 1800,
+          },
+          {
+            'format_id': '614',
+            'url': 'https://manifest.googlevideo.com/1080_vp9.m3u8',
+            'protocol': 'm3u8_native',
+            'vcodec': 'vp09.00.40.08',
+            'acodec': 'none',
+            'height': 1080,
+            'fps': 30,
+            'tbr': 1900,
+          },
+          {
+            'format_id': '270',
+            'url': 'https://manifest.googlevideo.com/1080_avc.m3u8',
+            'protocol': 'm3u8_native',
+            'vcodec': 'avc1.640028',
+            'acodec': 'none',
+            'height': 1080,
+            'fps': 30,
+            'tbr': 1500,
+          },
+          {
+            'format_id': '313',
+            'url': 'https://rr1.googlevideo.com/2160_https.webm',
+            'protocol': 'https',
+            'vcodec': 'vp9',
+            'acodec': 'none',
+            'height': 2160,
+            'fps': 30,
+            'tbr': 8000,
+          },
+          {
+            'format_id': '625',
+            'url': 'https://manifest.googlevideo.com/2160_hls.m3u8',
+            'protocol': 'm3u8_native',
+            'vcodec': 'vp09.00.50.08',
+            'acodec': 'none',
+            'height': 2160,
+            'fps': 30,
+            'tbr': 9500,
+          },
+        ],
+      };
+
+      final res = YtDlpQualityParser.extract(
+        ytJson,
+        videoQuality: VideoQualityPreference.max,
+      );
+      expect(res.selected?.height, 2160);
+      expect(res.selected?.videoUrl, 'https://manifest.googlevideo.com/2160_hls.m3u8');
+      expect(res.selected?.audioUrl, 'https://manifest.googlevideo.com/audio_en_orig.m3u8');
+
+      final q1080 = res.qualities.firstWhere((q) => q.height == 1080);
+      // 同为 m3u8_native 时仍优先 H.264 (270) 而非 VP9 (614)
+      expect(q1080.videoUrl, 'https://manifest.googlevideo.com/1080_avc.m3u8');
+      expect(q1080.audioUrl, 'https://manifest.googlevideo.com/audio_en_orig.m3u8');
     });
   });
 
@@ -247,6 +359,102 @@ void main() {
       );
       expect(find.text('2.0x 快进中'), findsOneWidget);
       expect(find.text('+20s'), findsOneWidget);
+    });
+  });
+
+  group('PlatformActionsService.buildRevealCommand', () {
+    test('Windows splits /select, and path into two args to avoid Documents fallback', () {
+      final cmd = PlatformActionsService.buildRevealCommand(
+        'C:/Users/Administrator/Desktop/down/some personal update.webm',
+        isWindows: true,
+        isMacOS: false,
+        isLinux: false,
+        fileExists: true,
+        isDirectory: false,
+        parentExists: true,
+      );
+      expect(cmd, isNotNull);
+      expect(cmd!.executable, 'explorer.exe');
+      expect(
+        cmd.arguments,
+        ['/select,', r'C:\Users\Administrator\Desktop\down\some personal update.webm'],
+      );
+    });
+
+    test('Windows falls back to parent directory when file was deleted', () {
+      final cmd = PlatformActionsService.buildRevealCommand(
+        r'C:\Users\Administrator\Desktop\down\deleted video.mp4',
+        isWindows: true,
+        isMacOS: false,
+        isLinux: false,
+        fileExists: false,
+        isDirectory: false,
+        parentExists: true,
+      );
+      expect(cmd, isNotNull);
+      expect(cmd!.executable, 'explorer.exe');
+      expect(cmd.arguments, [r'C:\Users\Administrator\Desktop\down']);
+    });
+
+    test('Linux opens parent dir for file, self for dir, and null if missing', () {
+      final fileCmd = PlatformActionsService.buildRevealCommand(
+        '/home/user/Downloads/some personal update.webm',
+        isWindows: false,
+        isMacOS: false,
+        isLinux: true,
+        fileExists: true,
+        isDirectory: false,
+        parentExists: true,
+      );
+      expect(fileCmd?.executable, 'xdg-open');
+      expect(fileCmd?.arguments, ['/home/user/Downloads']);
+
+      final dirCmd = PlatformActionsService.buildRevealCommand(
+        '/home/user/Downloads',
+        isWindows: false,
+        isMacOS: false,
+        isLinux: true,
+        fileExists: false,
+        isDirectory: true,
+        parentExists: true,
+      );
+      expect(dirCmd?.arguments, ['/home/user/Downloads']);
+
+      final missingCmd = PlatformActionsService.buildRevealCommand(
+        '/nonexistent/dir/file.mp4',
+        isWindows: false,
+        isMacOS: false,
+        isLinux: true,
+        fileExists: false,
+        isDirectory: false,
+        parentExists: false,
+      );
+      expect(missingCmd, isNull);
+    });
+
+    test('macOS uses open -R for existing file and parent dir fallback when deleted', () {
+      final fileCmd = PlatformActionsService.buildRevealCommand(
+        '/Users/me/Downloads/some personal update.webm',
+        isWindows: false,
+        isMacOS: true,
+        isLinux: false,
+        fileExists: true,
+        isDirectory: false,
+        parentExists: true,
+      );
+      expect(fileCmd?.executable, 'open');
+      expect(fileCmd?.arguments, ['-R', '/Users/me/Downloads/some personal update.webm']);
+
+      final fallbackCmd = PlatformActionsService.buildRevealCommand(
+        '/Users/me/Downloads/deleted.webm',
+        isWindows: false,
+        isMacOS: true,
+        isLinux: false,
+        fileExists: false,
+        isDirectory: false,
+        parentExists: true,
+      );
+      expect(fallbackCmd?.arguments, ['/Users/me/Downloads']);
     });
   });
 }

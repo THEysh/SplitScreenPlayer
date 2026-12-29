@@ -70,38 +70,106 @@ abstract final class PlatformActionsService {
     await SystemChrome.setPreferredOrientations(orientations);
   }
 
-  /// 桌面端在系统文件管理器中定位并选中指定文件
+  /// 构造各桌面平台「定位文件 / 打开目录」命令与参数（纯函数便于跨平台单测）
+  ///
+  /// Windows 关键点：不能把 `'/select,$path'` 合并成单个参数，否则路径含空格时
+  /// Dart 会将其整体加引号成 `"/select,C:\..."`，`explorer.exe` 无法识别并会
+  /// 静默回退打开 `Documents`；必须拆成 `['/select,', normalizedPath]` 两个参数。
+  static ({String executable, List<String> arguments})? buildRevealCommand(
+    String rawPath, {
+    required bool isWindows,
+    required bool isMacOS,
+    required bool isLinux,
+    required bool fileExists,
+    required bool isDirectory,
+    required bool parentExists,
+    String? parentPathOverride,
+  }) {
+    final trimmed = rawPath.trim();
+    if (trimmed.isEmpty) return null;
+
+    if (isWindows) {
+      final normalized = trimmed.replaceAll('/', '\\');
+      final parent = (parentPathOverride ?? _parentDir(normalized, '\\'))
+          .replaceAll('/', '\\');
+      if (isDirectory) {
+        return (executable: 'explorer.exe', arguments: [normalized]);
+      }
+      if (fileExists) {
+        return (executable: 'explorer.exe', arguments: ['/select,', normalized]);
+      }
+      if (parentExists && parent.isNotEmpty) {
+        return (executable: 'explorer.exe', arguments: [parent]);
+      }
+      return null;
+    }
+
+    final parent = parentPathOverride ?? _parentDir(trimmed, '/');
+    if (isMacOS) {
+      if (isDirectory) {
+        return (executable: 'open', arguments: [trimmed]);
+      }
+      if (fileExists) {
+        return (executable: 'open', arguments: ['-R', trimmed]);
+      }
+      if (parentExists && parent.isNotEmpty) {
+        return (executable: 'open', arguments: [parent]);
+      }
+      return null;
+    }
+
+    if (isLinux) {
+      if (isDirectory) {
+        return (executable: 'xdg-open', arguments: [trimmed]);
+      }
+      if (parentExists && parent.isNotEmpty) {
+        return (executable: 'xdg-open', arguments: [parent]);
+      }
+      return null;
+    }
+
+    return null;
+  }
+
+  static String _parentDir(String path, String sep) {
+    final cleaned = path.endsWith(sep) && path.length > 1
+        ? path.substring(0, path.length - 1)
+        : path;
+    final idx = cleaned.lastIndexOf(sep);
+    if (idx <= 0) return '';
+    return cleaned.substring(0, idx);
+  }
+
+  /// 桌面端在系统文件管理器中定位并选中指定文件（若文件已移除则回退打开其所在目录）
   static Future<bool> revealFileInFolder(String filePath) async {
-    if (!isDesktop || filePath.isEmpty) return false;
+    if (!isDesktop || filePath.trim().isEmpty) return false;
     try {
-      if (Platform.isWindows) {
-        await Process.start(
-          'explorer.exe',
-          ['/select,$filePath'],
-          mode: ProcessStartMode.detached,
-        );
-        return true;
-      }
-      if (Platform.isMacOS) {
-        await Process.start(
-          'open',
-          ['-R', filePath],
-          mode: ProcessStartMode.detached,
-        );
-        return true;
-      }
-      if (Platform.isLinux) {
-        final parent = File(filePath).parent.path;
-        await Process.start(
-          'xdg-open',
-          [parent],
-          mode: ProcessStartMode.detached,
-        );
-        return true;
-      }
+      final normalized = Platform.isWindows
+          ? filePath.trim().replaceAll('/', '\\')
+          : filePath.trim();
+      final isDir = Directory(normalized).existsSync();
+      final fileExists = !isDir && File(normalized).existsSync();
+      final parentDir = File(normalized).parent;
+      final parentExists = parentDir.existsSync();
+      final cmd = buildRevealCommand(
+        normalized,
+        isWindows: Platform.isWindows,
+        isMacOS: Platform.isMacOS,
+        isLinux: Platform.isLinux,
+        fileExists: fileExists,
+        isDirectory: isDir,
+        parentExists: parentExists,
+        parentPathOverride: parentDir.path,
+      );
+      if (cmd == null) return false;
+      await Process.start(
+        cmd.executable,
+        cmd.arguments,
+        mode: ProcessStartMode.detached,
+      );
+      return true;
     } catch (_) {
       return false;
     }
-    return false;
   }
 }

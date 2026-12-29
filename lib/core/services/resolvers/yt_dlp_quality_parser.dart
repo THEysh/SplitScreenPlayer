@@ -17,7 +17,9 @@ abstract final class YtDlpQualityParser {
       return (qualities: const [], selected: null);
     }
 
-    final bestAudioUrl = _pickBestAudioUrl(formats);
+    final extractor = ((json['extractor'] as String?) ?? '').toLowerCase();
+    final preferHls = extractor.startsWith('youtube');
+    final bestAudioUrl = _pickBestAudioUrl(formats, preferHls: preferHls);
     final byHeight = <int, ({MediaQualityOption opt, int score})>{};
 
     for (final raw in formats) {
@@ -43,7 +45,13 @@ abstract final class YtDlpQualityParser {
 
       final fps = (raw['fps'] as num?)?.round();
       final tbr = ((raw['tbr'] as num?)?.toDouble() ?? 0) * 1000;
-      final score = _codecScore(vcodec, hasAudio: hasAudio, proto: proto, fps: fps);
+      final score = _codecScore(
+        vcodec,
+        hasAudio: hasAudio,
+        proto: proto,
+        fps: fps,
+        preferHls: preferHls,
+      );
       final opt = MediaQualityOption(
         label: formatQualityLabel(height, fps: fps),
         height: height,
@@ -88,9 +96,12 @@ abstract final class YtDlpQualityParser {
     );
   }
 
-  static String? _pickBestAudioUrl(List<dynamic> formats) {
+  static String? _pickBestAudioUrl(
+    List<dynamic> formats, {
+    required bool preferHls,
+  }) {
     String? bestUrl;
-    var bestScore = -1;
+    var bestScore = -100000;
     for (final raw in formats) {
       if (raw is! Map<String, dynamic>) continue;
       final url = (raw['url'] as String?)?.trim() ?? '';
@@ -98,16 +109,46 @@ abstract final class YtDlpQualityParser {
       final proto = ((raw['protocol'] as String?) ??
               (url.startsWith('http') ? 'https' : ''))
           .toLowerCase();
-      if (!proto.startsWith('http')) continue;
+      final isM3u8 = proto.contains('m3u8');
+      final isHttp = proto.startsWith('http') && !isM3u8;
+      if (!isHttp && !isM3u8) continue;
+
       final vcodec = ((raw['vcodec'] as String?) ?? 'none').toLowerCase();
-      final acodec = ((raw['acodec'] as String?) ?? 'none').toLowerCase();
-      if (vcodec != 'none' || acodec == 'none') continue;
+      final acodec = ((raw['acodec'] as String?) ?? '').toLowerCase();
+      final audioExt = ((raw['audio_ext'] as String?) ?? '').toLowerCase();
+      final hasAudio = (acodec.isNotEmpty && acodec != 'none') ||
+          (audioExt.isNotEmpty && audioExt != 'none');
+      if (vcodec != 'none' || !hasAudio) continue;
 
       final ext = ((raw['ext'] as String?) ?? '').toLowerCase();
-      final abr = (raw['abr'] as num?)?.round() ?? (raw['tbr'] as num?)?.round() ?? 0;
-      // 优先 m4a/aac（全平台硬解与 libmpv 兼容性最佳），其次 opus
-      final codecBonus = (ext == 'm4a' || acodec.contains('mp4a')) ? 1000 : 500;
-      final score = codecBonus + abr;
+      final formatId = ((raw['format_id'] as String?) ?? '').toLowerCase();
+      final note = ((raw['format_note'] as String?) ?? '').toLowerCase();
+      final langPref = (raw['language_preference'] as num?)?.toInt() ?? 0;
+      final abr =
+          (raw['abr'] as num?)?.round() ?? (raw['tbr'] as num?)?.round() ?? 0;
+
+      // YouTube 优先 m3u8_native 音轨（避开 googlevideo https PO-Token 403）；
+      // 其余站点保持直连 HTTP 优先，无 HTTP 音轨时再由 HLS 兜底。
+      final protoScore = preferHls
+          ? (isM3u8 ? 4000 : 1000)
+          : (isHttp ? 4000 : 1000);
+      final langScore = langPref * 100 +
+          ((note.contains('original') || note.contains('default')) ? 600 : 0) -
+          (note.contains('dubbed') ? 800 : 0);
+      final tierScore =
+          (note.contains('high') || formatId == '234' || formatId.startsWith('234-'))
+              ? 300
+              : ((note.contains('low') ||
+                      formatId == '233' ||
+                      formatId.startsWith('233-'))
+                  ? -100
+                  : 0);
+      // 优先 m4a/aac/mp4（全平台硬解与 libmpv 兼容性最佳），其次 opus
+      final codecBonus =
+          (ext == 'm4a' || acodec.contains('mp4a') || audioExt == 'mp4')
+              ? 200
+              : 100;
+      final score = protoScore + langScore + tierScore + codecBonus + abr;
       if (score > bestScore) {
         bestScore = score;
         bestUrl = url;
@@ -120,6 +161,7 @@ abstract final class YtDlpQualityParser {
     String vcodec, {
     required bool hasAudio,
     required String proto,
+    required bool preferHls,
     int? fps,
   }) {
     var score = 0;
@@ -133,7 +175,13 @@ abstract final class YtDlpQualityParser {
     } else {
       score += 100;
     }
-    if (proto.startsWith('http') && !proto.contains('m3u8')) score += 50;
+    final isM3u8 = proto.contains('m3u8');
+    if (preferHls) {
+      // YouTube 同分辨率优先 m3u8_native（绕过部分视频 https DASH 403 风控）
+      if (isM3u8) score += 500;
+    } else if (proto.startsWith('http') && !isM3u8) {
+      score += 50;
+    }
     if (hasAudio) score += 20;
     if (fps != null && fps >= 50) score += 10;
     return score;
