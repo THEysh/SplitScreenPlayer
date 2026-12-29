@@ -55,6 +55,7 @@ class PaneMoreMenu extends ConsumerWidget {
             _item('swap:$other', Icons.swap_horiz_rounded, '与窗口 ${other + 1} 交换位置'),
           const PopupMenuDivider(),
         ],
+        _item('reconnect', Icons.refresh_rounded, '重新连接'),
         if (slot.playlist.length > 1) ...[
           _item('prev', Icons.skip_previous_rounded, '上一个视频', enabled: slot.hasPrevious),
           _item('next', Icons.skip_next_rounded, '下一个视频', enabled: slot.hasNext),
@@ -126,6 +127,8 @@ class PaneMoreMenu extends ConsumerWidget {
       return;
     }
     switch (value) {
+      case 'reconnect':
+        await slotsNotifier.reloadCurrent(slot.slotId);
       case 'prev':
         await slotsNotifier.playPrevious(slot.slotId);
       case 'next':

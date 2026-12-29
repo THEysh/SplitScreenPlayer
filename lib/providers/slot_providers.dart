@@ -223,16 +223,27 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
     }
   }
 
-  /// 重新加载当前槽位媒体（常用于直播流网络波动后一键重连）
+  /// 手动关闭当前窗口的错误提示框
+  void clearError(int slotId) {
+    if (state[slotId].errorMessage == null) return;
+    _updateSlot(slotId, (slot) => slot.copyWith(clearError: true));
+  }
+
+  /// 重新加载当前槽位媒体（直播流直接拉取最新流；点播视频自动记住当前进度断点续播）
   Future<void> reloadCurrent(int slotId) async {
     final slot = state[slotId];
     if (!slot.hasMedia) return;
+    final isLive = slot.currentMedia?.isLive ?? false;
+    final currentPos = isLive
+        ? null
+        : _pool.getSlotOrNull(slotId)?.player.state.position;
     await _openAtIndex(
       slotId: slotId,
       playlist: slot.playlist,
       index: slot.currentIndex,
       autoPlay: true,
       activateSlot: false,
+      resumePosition: currentPos,
     );
   }
 
@@ -555,6 +566,7 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
     required int index,
     required bool autoPlay,
     bool activateSlot = true,
+    Duration? resumePosition,
   }) async {
     final generation = _bumpGeneration(slotId);
     // 开流前刷新播放器代理：系统代理可能刚被 Clash / v2rayN 开关，且探测结果有短缓存
@@ -644,10 +656,16 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
     await _applyEffectiveVolume(slotId);
     await instance.player.setRate(state[slotId].playbackRate);
     await PlayerPoolService.setExternalAudio(instance.player, audioUrl);
+    final startPos = (resumePosition != null &&
+            resumePosition > const Duration(seconds: 2) &&
+            !(state[slotId].currentMedia?.isLive ?? false))
+        ? resumePosition
+        : null;
     await instance.player.open(
       Media(
         playUrl,
         httpHeaders: headers.isEmpty ? null : headers,
+        start: startPos,
       ),
       play: autoPlay,
     );
@@ -721,6 +739,7 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
   void _bindPlayerStreamsIfNeeded(int slotId, PlayerSlotInstance instance) {
     if (_subscriptions.containsKey(slotId)) return;
     final player = instance.player;
+    Duration? errorRecordedPos;
     _subscriptions[slotId] = [
       player.stream.playing.listen((playing) {
         final current = state[slotId];
@@ -728,6 +747,7 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
             (!playing || current.errorMessage == null)) {
           return;
         }
+        if (playing) errorRecordedPos = null;
         _updateSlot(
           slotId,
           (slot) => slot.copyWith(
@@ -737,6 +757,16 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
         );
         _onSlotPlayingChanged(slotId, playing);
         _syncWakelock();
+      }),
+      player.stream.position.listen((pos) {
+        // 仅在存在错误提示时检查：若画面已恢复正常推进 ≥500ms，自动消除残留黑框
+        final current = state[slotId];
+        if (current.errorMessage == null || !current.isPlaying) return;
+        final base = errorRecordedPos ?? Duration.zero;
+        if ((pos - base).abs() >= const Duration(milliseconds: 500)) {
+          errorRecordedPos = null;
+          _updateSlot(slotId, (slot) => slot.copyWith(clearError: true));
+        }
       }),
       player.stream.buffering.listen((buffering) {
         if (state[slotId].isBuffering == buffering) return;
@@ -771,6 +801,7 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
             lower.contains('property not found')) {
           return;
         }
+        errorRecordedPos = player.state.position;
         _updateSlot(
           slotId,
           (slot) => slot.copyWith(
