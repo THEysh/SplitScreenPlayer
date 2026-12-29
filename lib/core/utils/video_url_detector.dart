@@ -73,7 +73,17 @@ String? extractVideoUrlFromText(String? rawText) {
     (domain) => host == domain || host.endsWith('.$domain'),
   );
 
-  return (hasVideoExt || hasStreamHint || isKnownVideoSite) ? candidate : null;
+  final isBilibiliSpecialPlay =
+      (host == 'bilibili.com' || host.endsWith('.bilibili.com')) &&
+          (lowerPath.contains('/bangumi/play/') ||
+              lowerPath.contains('/cheese/play/'));
+
+  return (hasVideoExt ||
+          hasStreamHint ||
+          isKnownVideoSite ||
+          isBilibiliSpecialPlay)
+      ? candidate
+      : null;
 }
 
 /// 从视频链接中提取简短展示名

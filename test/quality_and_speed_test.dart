@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:split_screen_player/core/models/media_quality_option.dart';
 import 'package:split_screen_player/core/models/slot_state.dart';
 import 'package:split_screen_player/core/models/video_quality.dart';
 import 'package:split_screen_player/features/controls/pane_gesture_feedback.dart';
@@ -10,9 +9,13 @@ import 'package:split_screen_player/core/services/platform_actions_service.dart'
 import 'package:split_screen_player/core/services/resolvers/bilibili_dash_parser.dart';
 import 'package:split_screen_player/core/services/resolvers/cobalt_api_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/douyin_live_resolver.dart';
+import 'package:split_screen_player/core/services/resolvers/douyin_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/douyu_live_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/pornhub_parser.dart';
+import 'package:split_screen_player/core/services/resolvers/video_source_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/yt_dlp_quality_parser.dart';
+import 'package:split_screen_player/core/services/web_video_resolver.dart';
+import 'package:split_screen_player/core/utils/video_url_detector.dart';
 import 'package:split_screen_player/features/controls/pane_speed_badge.dart';
 
 void main() {
@@ -457,4 +460,82 @@ void main() {
       expect(fallbackCmd?.arguments, ['/Users/me/Downloads']);
     });
   });
+
+  group('Round-3/4 hardening: Douyin filterReason & Stage-C fallback exclusion', () {
+    test('DouyinResolver.parseSharePageDetail reports filter_reason for private videos', () {
+      const html = '''
+        <script>window._ROUTER_DATA = {"loaderData":{"video_(id)/page":{"videoInfoRes":{"item_list":[],"filter_list":[{"aweme_id":"123","filter_reason":"status_audit_self_see","detail_msg":""}]}}}}</script>
+      ''';
+      final detail = DouyinResolver.parseSharePageDetail(html);
+      expect(detail.url, isNull);
+      expect(detail.filterReason, 'status_audit_self_see');
+    });
+
+    test('extractVideoUrlFromText recognizes Bilibili bangumi ep/ss and rejects plain pages', () {
+      expect(
+        extractVideoUrlFromText('https://www.bilibili.com/bangumi/play/ep285051'),
+        'https://www.bilibili.com/bangumi/play/ep285051',
+      );
+      expect(
+        extractVideoUrlFromText('https://www.bilibili.com/bangumi/play/ss28505'),
+        'https://www.bilibili.com/bangumi/play/ss28505',
+      );
+      expect(
+        extractVideoUrlFromText('https://www.bilibili.com/'),
+        isNull,
+      );
+    });
+
+    test('WebVideoResolver skips excluded resolver and attaches resolverName', () async {
+      final primary = _FakeResolver('Primary', 'https://bad.cdn/403.mp4');
+      final backup = _FakeResolver('Backup', 'https://good.cdn/200.mp4');
+      final chain = WebVideoResolver(
+        resolvers: [primary],
+        fallbackResolvers: [backup],
+      );
+
+      final first = await chain.resolve('https://example.com/v/1');
+      expect(first.resolverName, 'Primary');
+      expect(first.url, 'https://bad.cdn/403.mp4');
+      expect(
+        chain.hasAlternateResolver(
+          'https://example.com/v/1',
+          excludeResolvers: {'Primary'},
+        ),
+        isTrue,
+      );
+
+      final second = await chain.resolve(
+        'https://example.com/v/1',
+        excludeResolvers: {'Primary'},
+      );
+      expect(second.resolverName, 'Backup');
+      expect(second.url, 'https://good.cdn/200.mp4');
+      expect(
+        chain.hasAlternateResolver(
+          'https://example.com/v/1',
+          excludeResolvers: {'Primary', 'Backup'},
+        ),
+        isFalse,
+      );
+    });
+  });
+}
+
+class _FakeResolver implements VideoSourceResolver {
+  const _FakeResolver(this.name, this.streamUrl);
+
+  @override
+  final String name;
+  final String streamUrl;
+
+  @override
+  bool canResolve(String url) => url.contains('example.com/v/');
+
+  @override
+  String? summarize(String url) => name;
+
+  @override
+  Future<ResolvedMedia> resolve(String url) async =>
+      ResolvedMedia(url: streamUrl, title: name);
 }

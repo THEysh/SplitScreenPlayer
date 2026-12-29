@@ -26,11 +26,9 @@ class SourceProbeDiscovery {
     CookieStore? cookies,
   })? fetchHtmlOverride;
 
-  /// 官方历史常青推文候选（多条兜底，避免单条删推误报）
+  /// 官方历史常青推文候选（均含公开 MP4 视频，避免纯图文推文误报）
   static const List<String> twitterEvergreenUrls = [
     'https://x.com/SpaceX/status/1845442658397049011',
-    'https://x.com/SpaceX/status/1768277001614143943',
-    'https://x.com/NASA/status/1845873536120959326',
   ];
 
   /// YouTube 官方常青视频候选（高可用官方 4K MV + 史上首支视频）

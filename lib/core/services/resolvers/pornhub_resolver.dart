@@ -135,21 +135,32 @@ class PornhubResolver implements VideoSourceResolver {
     String url,
     String viewkey,
   ) async {
-    final page = await _fetchPage(client, url);
+    // 归一化 /embed/<viewkey> 与 m.pornhub.com 移动域名到标准桌面页，
+    // 确保拿到更快的渐进 MP4 列表，避免 embed 重复请求或移动页退化为 HLS
+    final parsedUri = Uri.tryParse(url);
+    final isEmbedInput = parsedUri?.path.contains('/embed/') ?? false;
+    final isMobileHost =
+        (parsedUri?.host.toLowerCase() ?? '').startsWith('m.');
+    final primaryUrl = (isEmbedInput || isMobileHost)
+        ? 'https://www.pornhub.com/view_video.php?viewkey=$viewkey'
+        : url;
+    final page = await _fetchPage(client, primaryUrl);
     if (page.statusCode == 200 && parseMediaDefinitions(page.body).isNotEmpty) {
       return page;
     }
     // 回退 embed 页：限制更少，页面同样内嵌 flashvars/mediaDefinitions
     final embedUrl = 'https://www.pornhub.com/embed/$viewkey';
-    final embed = await _fetchPage(client, embedUrl);
-    if (embed.statusCode == 200 &&
-        parseMediaDefinitions(embed.body).isNotEmpty) {
-      return _PhPage(
-        embedUrl,
-        embed.statusCode,
-        embed.body,
-        {...page.cookies, ...embed.cookies},
-      );
+    if (primaryUrl != embedUrl) {
+      final embed = await _fetchPage(client, embedUrl);
+      if (embed.statusCode == 200 &&
+          parseMediaDefinitions(embed.body).isNotEmpty) {
+        return _PhPage(
+          embedUrl,
+          embed.statusCode,
+          embed.body,
+          {...page.cookies, ...embed.cookies},
+        );
+      }
     }
     if (page.statusCode != 200) {
       throw FormatException(
@@ -204,69 +215,78 @@ class PornhubResolver implements VideoSourceResolver {
     client.findProxy = (uri) => 'PROXY ${p.host}:$port';
   }
 
-  Future<_PhPage> _fetchPage(HttpClient client, String url) async {
-    final request = await client.getUrl(Uri.parse(url)).timeout(
-          const Duration(seconds: 12),
+  Future<_PhPage> _fetchPage(HttpClient client, String url) =>
+      ResolverHttpHelper.retryTransient(() async {
+        final request = await client.getUrl(Uri.parse(url)).timeout(
+              const Duration(seconds: 12),
+            );
+        request.headers.set('User-Agent', ResolverHttpHelper.defaultUserAgent);
+        request.headers.set(HttpHeaders.connectionHeader, 'close');
+        request.headers.set(
+          'Accept',
+          'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         );
-    request.headers.set('User-Agent', ResolverHttpHelper.defaultUserAgent);
-    request.headers.set(
-      'Accept',
-      'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-    );
-    request.headers.set('Accept-Language', 'en-US,en;q=0.9');
-    request.headers.set('Referer', 'https://www.pornhub.com/');
-    final stored = cookies?.headerForUrl(url);
-    if (stored != null && stored.isNotEmpty) {
-      request.headers.set('Cookie', stored);
-    }
-    final response = await request.close().timeout(
-          const Duration(seconds: 15),
+        request.headers.set('Accept-Language', 'en-US,en;q=0.9');
+        request.headers.set('Referer', 'https://www.pornhub.com/');
+        final stored = cookies?.headerForUrl(url);
+        if (stored != null && stored.isNotEmpty) {
+          request.headers.set('Cookie', stored);
+        }
+        final response = await request.close().timeout(
+              const Duration(seconds: 15),
+            );
+        final body = await utf8.decoder.bind(response).join().timeout(
+              const Duration(seconds: 15),
+            );
+        final setCookies =
+            response.headers[HttpHeaders.setCookieHeader] ?? const <String>[];
+        return _PhPage(
+          url,
+          response.statusCode,
+          body,
+          parseSetCookiePairs(setCookies),
         );
-    final body = await utf8.decoder.bind(response).join().timeout(
-          const Duration(seconds: 15),
-        );
-    final setCookies =
-        response.headers[HttpHeaders.setCookieHeader] ?? const <String>[];
-    return _PhPage(url, response.statusCode, body, parseSetCookiePairs(setCookies));
-  }
+      });
 
   Future<List<dynamic>> _fetchRemoteMedia(
     HttpClient client,
     String url, {
     required String? cookieHeader,
     required String referer,
-  }) async {
-    final request = await client.getUrl(Uri.parse(url)).timeout(
-          const Duration(seconds: 12),
+  }) =>
+      ResolverHttpHelper.retryTransient(() async {
+        final request = await client.getUrl(Uri.parse(url)).timeout(
+              const Duration(seconds: 12),
+            );
+        request.headers.set('User-Agent', ResolverHttpHelper.defaultUserAgent);
+        request.headers.set(HttpHeaders.connectionHeader, 'close');
+        request.headers.set(
+          'Accept',
+          'application/json, text/javascript, */*; q=0.01',
         );
-    request.headers.set('User-Agent', ResolverHttpHelper.defaultUserAgent);
-    request.headers.set(
-      'Accept',
-      'application/json, text/javascript, */*; q=0.01',
-    );
-    request.headers.set('Accept-Language', 'en-US,en;q=0.9');
-    request.headers.set('Referer', referer);
-    request.headers.set('X-Requested-With', 'XMLHttpRequest');
-    if (cookieHeader != null && cookieHeader.isNotEmpty) {
-      request.headers.set('Cookie', cookieHeader);
-    }
-    final response = await request.close().timeout(
-          const Duration(seconds: 15),
-        );
-    final text = await utf8.decoder.bind(response).join().timeout(
-          const Duration(seconds: 15),
-        );
-    if (response.statusCode != 200) {
-      throw FormatException(
-        'Pornhub get_media 请求失败（HTTP ${response.statusCode}）',
-      );
-    }
-    final decoded = jsonDecode(text);
-    if (decoded is! List) {
-      throw const FormatException('Pornhub get_media 返回格式异常');
-    }
-    return decoded;
-  }
+        request.headers.set('Accept-Language', 'en-US,en;q=0.9');
+        request.headers.set('Referer', referer);
+        request.headers.set('X-Requested-With', 'XMLHttpRequest');
+        if (cookieHeader != null && cookieHeader.isNotEmpty) {
+          request.headers.set('Cookie', cookieHeader);
+        }
+        final response = await request.close().timeout(
+              const Duration(seconds: 15),
+            );
+        final text = await utf8.decoder.bind(response).join().timeout(
+              const Duration(seconds: 15),
+            );
+        if (response.statusCode != 200) {
+          throw FormatException(
+            'Pornhub get_media 请求失败（HTTP ${response.statusCode}）',
+          );
+        }
+        final decoded = jsonDecode(text);
+        if (decoded is! List) {
+          throw const FormatException('Pornhub get_media 返回格式异常');
+        }
+        return decoded;
+      });
 }
 
 class _PhPage {

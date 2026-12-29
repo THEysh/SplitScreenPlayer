@@ -58,20 +58,35 @@ class DouyinResolver implements VideoSourceResolver {
 
   /// 从 iesdouyin 移动分享页 HTML 中解析无水印直链与标题（纯函数，便于离线单测）
   static ({String url, String title})? parseSharePageHtml(String html) {
+    final result = parseSharePageDetail(html);
+    if (result.url == null || result.title == null) return null;
+    return (url: result.url!, title: result.title!);
+  }
+
+  /// 带过滤原因的完整解析：可区分「作品已私密/下架」与「页面风控」
+  static ({String? url, String? title, String? filterReason})
+      parseSharePageDetail(String html) {
     final match = _routerDataRegex.firstMatch(html);
-    if (match == null) return null;
+    if (match == null) {
+      return (url: null, title: null, filterReason: null);
+    }
     Map<String, dynamic> root;
     try {
       final decoded = jsonDecode(match.group(1)!);
-      if (decoded is! Map<String, dynamic>) return null;
+      if (decoded is! Map<String, dynamic>) {
+        return (url: null, title: null, filterReason: null);
+      }
       root = decoded;
     } catch (_) {
-      return null;
+      return (url: null, title: null, filterReason: null);
     }
     final loaderData = root['loaderData'];
-    if (loaderData is! Map<String, dynamic>) return null;
+    if (loaderData is! Map<String, dynamic>) {
+      return (url: null, title: null, filterReason: null);
+    }
 
     Map<String, dynamic>? item;
+    String? filterReason;
     for (final value in loaderData.values) {
       if (value is! Map<String, dynamic>) continue;
       final res = value['videoInfoRes'];
@@ -81,17 +96,32 @@ class DouyinResolver implements VideoSourceResolver {
           item = Map<String, dynamic>.from(list.first as Map);
           break;
         }
+        final filtered = res['filter_list'];
+        if (filtered is List && filtered.isNotEmpty && filtered.first is Map) {
+          final f = filtered.first as Map;
+          final reason = (f['filter_reason'] as String?)?.trim();
+          final detail = (f['detail_msg'] as String?)?.trim();
+          filterReason = (detail != null && detail.isNotEmpty)
+              ? detail
+              : (reason != null && reason.isNotEmpty ? reason : null);
+        }
       }
     }
-    if (item == null) return null;
+    if (item == null) {
+      return (url: null, title: null, filterReason: filterReason);
+    }
 
     final video = item['video'];
     final playAddr = video is Map ? video['play_addr'] : null;
     final urlList = playAddr is Map ? playAddr['url_list'] : null;
-    if (urlList is! List || urlList.isEmpty) return null;
+    if (urlList is! List || urlList.isEmpty) {
+      return (url: null, title: null, filterReason: filterReason);
+    }
 
     var rawUrl = (urlList.first as String?)?.trim() ?? '';
-    if (rawUrl.isEmpty) return null;
+    if (rawUrl.isEmpty) {
+      return (url: null, title: null, filterReason: filterReason);
+    }
     // playwm -> play 切换为无水印直链
     rawUrl = rawUrl.replaceFirst('/playwm/', '/play/');
     if (rawUrl.startsWith('//')) rawUrl = 'https:$rawUrl';
@@ -103,7 +133,7 @@ class DouyinResolver implements VideoSourceResolver {
     final title = desc.isNotEmpty
         ? (author.isNotEmpty ? '$author：$desc' : desc)
         : (author.isNotEmpty ? '$author 的抖音视频' : '抖音视频');
-    return (url: rawUrl, title: title);
+    return (url: rawUrl, title: title, filterReason: null);
   }
 
   @override
@@ -133,18 +163,23 @@ class DouyinResolver implements VideoSourceResolver {
       },
     );
 
-    final parsed = parseSharePageHtml(html);
-    if (parsed == null) {
+    final parsed = parseSharePageDetail(html);
+    if (parsed.url == null || parsed.title == null) {
+      if (parsed.filterReason != null) {
+        throw FormatException(
+          '该抖音作品无法公开播放（已设为仅作者可见、审核中或已下架：${parsed.filterReason}）',
+        );
+      }
       throw const FormatException(
         '抖音分享页未返回公开视频流（可能为私密/图文作品或触发风控，桌面端将自动尝试 yt-dlp 兜底）',
       );
     }
 
     // 跟随无水印直链重定向到真实 CDN 地址（libmpv 直播更稳）
-    final realStreamUrl = await _followMobileRedirect(parsed.url);
+    final realStreamUrl = await _followMobileRedirect(parsed.url!);
     return ResolvedMedia(
       url: realStreamUrl,
-      title: parsed.title,
+      title: parsed.title!,
       httpHeaders: const {
         'User-Agent': _mobileUa,
         'Referer': 'https://www.douyin.com/',

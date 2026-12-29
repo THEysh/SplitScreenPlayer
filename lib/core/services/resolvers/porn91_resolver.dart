@@ -280,26 +280,30 @@ class Porn91Resolver implements VideoSourceResolver {
     HttpClient client,
     String url, {
     Map<String, String> headers = const {},
-  }) async {
-    final request = await client.getUrl(Uri.parse(url)).timeout(
-          const Duration(seconds: 12),
-        );
-    request.headers.set('User-Agent', ResolverHttpHelper.defaultUserAgent);
-    headers.forEach(request.headers.set);
-    final cookieHeader = stripBrowserBoundCookies(cookies?.headerForUrl(url));
-    if (cookieHeader != null &&
-        cookieHeader.isNotEmpty &&
-        !headers.containsKey('Cookie')) {
-      request.headers.set('Cookie', cookieHeader);
-    }
-    final response = await request.close().timeout(
-          const Duration(seconds: 15),
-        );
-    final body = await utf8.decoder.bind(response).join().timeout(
-          const Duration(seconds: 15),
-        );
-    return _HtmlResult(response.statusCode, body);
-  }
+  }) =>
+      ResolverHttpHelper.retryTransient(() async {
+        final request = await client.getUrl(Uri.parse(url)).timeout(
+              const Duration(seconds: 12),
+            );
+        request.headers.set('User-Agent', ResolverHttpHelper.defaultUserAgent);
+        // 避免复用代理/Cloudflare 半关闭 Keep-Alive 连接导致 Connection closed while receiving data
+        request.headers.set(HttpHeaders.connectionHeader, 'close');
+        headers.forEach(request.headers.set);
+        final cookieHeader =
+            stripBrowserBoundCookies(cookies?.headerForUrl(url));
+        if (cookieHeader != null &&
+            cookieHeader.isNotEmpty &&
+            !headers.containsKey('Cookie')) {
+          request.headers.set('Cookie', cookieHeader);
+        }
+        final response = await request.close().timeout(
+              const Duration(seconds: 15),
+            );
+        final body = await utf8.decoder.bind(response).join().timeout(
+              const Duration(seconds: 15),
+            );
+        return _HtmlResult(response.statusCode, body);
+      });
 }
 
 class _HtmlResult {

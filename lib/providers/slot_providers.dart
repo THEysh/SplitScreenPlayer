@@ -62,6 +62,8 @@ int? resolveNextIndexAfterCompletion(SlotState slot) {
 class SlotsNotifier extends Notifier<List<SlotState>> {
   final Map<int, List<StreamSubscription<dynamic>>> _subscriptions = {};
   final Map<int, int> _openGeneration = {};
+  final Map<int, String?> _lastResolverName = {};
+  final Map<int, bool> _stageCFallbackUsed = {};
   final List<int> _playingLruOrder = [];
   Timer? _sessionSaveTimer;
   bool _initialized = false;
@@ -567,8 +569,11 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
     required bool autoPlay,
     bool activateSlot = true,
     Duration? resumePosition,
+    Set<String> excludeResolvers = const {},
   }) async {
     final generation = _bumpGeneration(slotId);
+    _stageCFallbackUsed[slotId] = excludeResolvers.isNotEmpty;
+    _lastResolverName[slotId] = null;
     // 开流前刷新播放器代理：系统代理可能刚被 Clash / v2rayN 开关，且探测结果有短缓存
     await refreshPlayerProxy(ref);
     if (_openGeneration[slotId] != generation) return;
@@ -602,10 +607,14 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
 
     if (resolver.canResolve(item.uri)) {
       try {
-        final resolved = await resolver.resolve(item.uri);
+        final resolved = await resolver.resolve(
+          item.uri,
+          excludeResolvers: excludeResolvers,
+        );
         // 若解析期间该槽位已被切源或关闭，立即丢弃过期结果防止竞态覆盖
         if (_openGeneration[slotId] != generation) return;
 
+        _lastResolverName[slotId] = resolved.resolverName;
         playUrl = resolved.url;
         headers = resolved.httpHeaders;
         audioUrl = resolved.audioUrl;
@@ -801,6 +810,10 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
             lower.contains('property not found')) {
           return;
         }
+        // 阶段 C 起播失败自动降级：尚未出画面前遇拉流/格式报错，自动跳过当前引擎切下一解析器（每槽最多 1 次）
+        if (_tryStageCAutoFallback(slotId, lower, player.state.position)) {
+          return;
+        }
         errorRecordedPos = player.state.position;
         _updateSlot(
           slotId,
@@ -811,6 +824,46 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
         );
       }),
     ];
+  }
+
+  bool _tryStageCAutoFallback(int slotId, String lowerError, Duration position) {
+    final slot = state[slotId];
+    final failedEngine = _lastResolverName[slotId];
+    final media = slot.currentMedia;
+    if (media == null ||
+        failedEngine == null ||
+        (_stageCFallbackUsed[slotId] ?? false) ||
+        slot.isPlaying ||
+        position >= const Duration(seconds: 1)) {
+      return false;
+    }
+    final isStartupOpenError = lowerError.contains('failed to open') ||
+        lowerError.contains('403') ||
+        lowerError.contains('404') ||
+        lowerError.contains('410') ||
+        lowerError.contains('failed to recognize file format') ||
+        lowerError.contains('connection') ||
+        lowerError.contains('timed out');
+    if (!isStartupOpenError) return false;
+    final resolver = ref.read(webVideoResolverProvider);
+    if (!resolver.hasAlternateResolver(
+      media.uri,
+      excludeResolvers: {failedEngine},
+    )) {
+      return false;
+    }
+    _stageCFallbackUsed[slotId] = true;
+    unawaited(
+      _openAtIndex(
+        slotId: slotId,
+        playlist: slot.playlist,
+        index: slot.currentIndex,
+        autoPlay: true,
+        activateSlot: false,
+        excludeResolvers: {failedEngine},
+      ),
+    );
+    return true;
   }
 
   Future<void> _onPlaybackCompleted(int slotId) async {

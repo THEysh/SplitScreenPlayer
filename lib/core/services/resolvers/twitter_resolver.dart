@@ -38,6 +38,7 @@ class TwitterResolver implements VideoSourceResolver {
       throw const FormatException('未能从 X/Twitter 链接中识别推文 ID');
     }
 
+    var fxConfirmedNoVideo = false;
     try {
       final fxJson = await ResolverHttpHelper.getJson(
         'https://api.fxtwitter.com/status/$tweetId',
@@ -45,8 +46,16 @@ class TwitterResolver implements VideoSourceResolver {
       );
       final resolved = _parseFxTwitter(fxJson, tweetId);
       if (resolved != null) return resolved;
+      // fxtwitter 已成功返回合法推文对象但无视频：说明该推文本身不含可播视频
+      if (fxJson['tweet'] is Map<String, dynamic>) {
+        fxConfirmedNoVideo = true;
+      }
     } catch (_) {
       // 回退到 vxtwitter
+    }
+
+    if (fxConfirmedNoVideo) {
+      throw const FormatException('该推文中未找到可播放的公开视频（可能是纯图文、私密账号或受限内容）');
     }
 
     final vxJson = await ResolverHttpHelper.getJson(
@@ -58,6 +67,8 @@ class TwitterResolver implements VideoSourceResolver {
 
     throw const FormatException('该推文中未找到可播放的公开视频（可能是纯图文、私密账号或受限内容）');
   }
+
+  static final RegExp _sizeInUrlRegex = RegExp(r'/(\d{2,4})x(\d{2,4})/');
 
   ResolvedMedia? _parseFxTwitter(Map<String, dynamic> json, String tweetId) {
     final tweet = json['tweet'];
@@ -81,14 +92,55 @@ class TwitterResolver implements VideoSourceResolver {
     final streamUrl = video?['url'] as String?;
     if (streamUrl == null || streamUrl.isEmpty) return null;
 
+    final qualities = _extractMp4Qualities(video!);
+    final selected = qualities.isNotEmpty ? qualities.first : null;
     final author = (tweet['author'] is Map<String, dynamic>)
         ? ((tweet['author'] as Map<String, dynamic>)['name'] as String?) ?? ''
         : '';
     return ResolvedMedia(
-      url: streamUrl,
+      url: selected?.videoUrl ?? streamUrl,
       title: _formatTitle(author, (tweet['text'] as String?) ?? '', tweetId),
       httpHeaders: const {'User-Agent': ResolverHttpHelper.defaultUserAgent},
+      qualities: qualities,
+      activeQualityLabel: selected?.label,
     );
+  }
+
+  static List<MediaQualityOption> _extractMp4Qualities(
+    Map<String, dynamic> video,
+  ) {
+    final rawList = (video['formats'] as List?) ?? (video['variants'] as List?);
+    if (rawList == null || rawList.isEmpty) return const [];
+    final byHeight = <int, MediaQualityOption>{};
+    for (final entry in rawList) {
+      if (entry is! Map) continue;
+      final url = (entry['url'] as String?)?.trim() ?? '';
+      if (url.isEmpty) continue;
+      final container = ((entry['container'] as String?) ?? '').toLowerCase();
+      final ct = ((entry['content_type'] as String?) ?? '').toLowerCase();
+      final isMp4 = container == 'mp4' ||
+          ct.contains('mp4') ||
+          url.toLowerCase().contains('.mp4');
+      if (!isMp4) continue;
+      final m = _sizeInUrlRegex.firstMatch(url);
+      final w = int.tryParse(m?.group(1) ?? '') ?? 0;
+      final h = int.tryParse(m?.group(2) ?? '') ?? 0;
+      final shortSide = (w > 0 && h > 0) ? (w < h ? w : h) : h;
+      if (shortSide <= 0) continue;
+      final bitrate = (entry['bitrate'] as num?)?.round() ?? 0;
+      final existing = byHeight[shortSide];
+      if (existing == null || bitrate > existing.bitrate) {
+        byHeight[shortSide] = MediaQualityOption(
+          label: formatQualityLabel(shortSide),
+          height: shortSide,
+          videoUrl: url,
+          bitrate: bitrate,
+        );
+      }
+    }
+    if (byHeight.isEmpty) return const [];
+    final heights = byHeight.keys.toList()..sort((a, b) => b.compareTo(a));
+    return List.unmodifiable([for (final h in heights) byHeight[h]!]);
   }
 
   ResolvedMedia? _parseVxTwitter(Map<String, dynamic> json, String tweetId) {

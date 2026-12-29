@@ -16,6 +16,7 @@ class ResolvedMedia {
     this.audioUrl,
     this.qualities = const [],
     this.activeQualityLabel,
+    this.resolverName,
   });
 
   final String url;
@@ -31,6 +32,20 @@ class ResolvedMedia {
 
   /// 当前默认选中的清晰度标签（如 `1080p` / `原画`）
   final String? activeQualityLabel;
+
+  /// 实际命中此次解析的引擎名（供阶段 C 起播失败时跳过该引擎自动降级）
+  final String? resolverName;
+
+  ResolvedMedia withResolverName(String name) => ResolvedMedia(
+        url: url,
+        title: title,
+        httpHeaders: httpHeaders,
+        isLive: isLive,
+        audioUrl: audioUrl,
+        qualities: qualities,
+        activeQualityLabel: activeQualityLabel,
+        resolverName: name,
+      );
 }
 
 /// 标准网页视频解析插件接口（新增平台如 YouTube / Cobalt / Jellyfin 只需实现此接口并注册）
@@ -235,6 +250,22 @@ abstract final class ResolverHttpHelper {
       throw const FormatException('返回内容不是有效 JSON 对象');
     } finally {
       client.close(force: true);
+    }
+  }
+
+  /// 对网络瞬断（HttpException / SocketException）自动重试一次（不重试超时，避免死代理翻倍卡顿）
+  static Future<T> retryTransient<T>(
+    Future<T> Function() action, {
+    Duration delay = const Duration(milliseconds: 250),
+  }) async {
+    try {
+      return await action();
+    } catch (e) {
+      if (e is HttpException || e is SocketException) {
+        await Future<void>.delayed(delay);
+        return action();
+      }
+      rethrow;
     }
   }
 }

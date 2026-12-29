@@ -195,16 +195,31 @@ class WebVideoResolver {
     return null;
   }
 
+  /// 是否还存在可降级的备用解析器（阶段 C 起播失败自动降级前判断）
+  bool hasAlternateResolver(
+    String rawUrl, {
+    required Set<String> excludeResolvers,
+  }) {
+    final url = rawUrl.trim();
+    return _resolversForUrl(url).any(
+      (r) => !excludeResolvers.contains(r.name) && r.canResolve(url),
+    );
+  }
+
   /// 按智能分流责任链依次尝试解析；前序失败时自动降级至下一个匹配的引擎
   /// [preferredQualityKey] 非空时，对支持按需切清晰度的解析器透传目标档位（如斗鱼 rate / B站直播 qn / Cobalt 画质）
+  /// [excludeResolvers] 非空时跳过指定引擎（用于阶段 C 起播失败后自动降级到下一引擎）
   Future<ResolvedMedia> resolve(
     String rawUrl, {
     String? preferredQualityKey,
+    Set<String> excludeResolvers = const {},
   }) async {
     final url = rawUrl.trim();
     final matched = [
       for (final resolver in _resolversForUrl(url))
-        if (resolver.canResolve(url)) resolver,
+        if (!excludeResolvers.contains(resolver.name) &&
+            resolver.canResolve(url))
+          resolver,
     ];
     if (matched.isEmpty) {
       return ResolvedMedia(url: url, title: url);
@@ -216,9 +231,12 @@ class WebVideoResolver {
         if (preferredQualityKey != null &&
             preferredQualityKey.isNotEmpty &&
             resolver is QualitySwitchableResolver) {
-          return await resolver.resolveWithQuality(url, preferredQualityKey);
+          final res =
+              await resolver.resolveWithQuality(url, preferredQualityKey);
+          return res.withResolverName(resolver.name);
         }
-        return await resolver.resolve(url);
+        final res = await resolver.resolve(url);
+        return res.withResolverName(resolver.name);
       } catch (e) {
         errors.add('[${resolver.name}] $e');
       }

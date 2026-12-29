@@ -168,6 +168,7 @@ class YtDlpResolver implements VideoSourceResolver {
       '/best[protocol^=http][vcodec!=none][acodec!=none]'
       '/best[protocol^=http][ext=mp4]'
       '/best[vcodec!=none][acodec!=none]'
+      '/bestvideo+bestaudio'
       '/best';
 
   static List<String> buildArguments(
