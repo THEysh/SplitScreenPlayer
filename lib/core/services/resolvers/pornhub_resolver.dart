@@ -31,12 +31,16 @@ class PornhubResolver implements VideoSourceResolver {
   @override
   String get name => 'Pornhub';
 
+  static const _supportedHosts = {'pornhub.com', 'pornhub.net', 'pornhub.org'};
+
   @override
   bool canResolve(String url) {
     final uri = Uri.tryParse(url.trim());
     if (uri == null || !uri.hasScheme) return false;
     final host = uri.host.toLowerCase();
-    if (host != 'pornhub.com' && !host.endsWith('.pornhub.com')) return false;
+    final matched =
+        _supportedHosts.any((d) => host == d || host.endsWith('.$d'));
+    if (!matched) return false;
     return extractViewKey(url) != null;
   }
 
@@ -135,15 +139,9 @@ class PornhubResolver implements VideoSourceResolver {
     String url,
     String viewkey,
   ) async {
-    // 归一化 /embed/<viewkey> 与 m.pornhub.com 移动域名到标准桌面页，
-    // 确保拿到更快的渐进 MP4 列表，避免 embed 重复请求或移动页退化为 HLS
-    final parsedUri = Uri.tryParse(url);
-    final isEmbedInput = parsedUri?.path.contains('/embed/') ?? false;
-    final isMobileHost =
-        (parsedUri?.host.toLowerCase() ?? '').startsWith('m.');
-    final primaryUrl = (isEmbedInput || isMobileHost)
-        ? 'https://www.pornhub.com/view_video.php?viewkey=$viewkey'
-        : url;
+    // 统一归一化到干净的标准桌面页：剥离 &pkey= 等播放列表参数，同时兼容
+    // /embed/、m./cn./jp. 子域及 pornhub.org/.net 镜像域，确保拿到渐进 MP4
+    final primaryUrl = 'https://www.pornhub.com/view_video.php?viewkey=$viewkey';
     final page = await _fetchPage(client, primaryUrl);
     if (page.statusCode == 200 && parseMediaDefinitions(page.body).isNotEmpty) {
       return page;

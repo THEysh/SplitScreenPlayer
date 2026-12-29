@@ -186,8 +186,11 @@ class Porn91Resolver implements VideoSourceResolver {
       }
       final sourceUrl = parseSourceUrl(html);
       if (sourceUrl == null) {
-        throw const FormatException(
-          '91porn 视频页未找到播放地址（可能仅登录会员/新视频可见：请在设置中填写 91porn Cookie；或页面结构已更新）',
+        final isHd = uri.path.toLowerCase().contains('view_video_hd.php');
+        throw FormatException(
+          isHd
+              ? '91porn 高清页（view_video_hd.php）仅 VIP 会员可看：请在设置中配置 VIP 账号 Cookie，或改用普通页 view_video.php'
+              : '91porn 视频页未找到播放地址（可能仅登录会员/新视频可见：请在设置中填写 91porn Cookie；或页面结构已更新）',
         );
       }
 
@@ -308,7 +311,6 @@ class Porn91Resolver implements VideoSourceResolver {
 
 class _HtmlResult {
   const _HtmlResult(this.statusCode, this.body);
-
   final int statusCode;
   final String body;
 }

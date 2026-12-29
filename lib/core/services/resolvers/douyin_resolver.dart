@@ -126,7 +126,9 @@ class DouyinResolver implements VideoSourceResolver {
     rawUrl = rawUrl.replaceFirst('/playwm/', '/play/');
     if (rawUrl.startsWith('//')) rawUrl = 'https:$rawUrl';
 
-    final desc = (item['desc'] as String?)?.trim() ?? '';
+    final desc = ((item['desc'] as String?) ?? '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
     final author = (item['author'] is Map)
         ? ((item['author'] as Map)['nickname'] as String?)?.trim() ?? ''
         : '';
@@ -149,21 +151,32 @@ class DouyinResolver implements VideoSourceResolver {
       throw const FormatException('未能从抖音链接中识别视频 ID（请复制具体视频分享链接）');
     }
 
-    final shareUrl = 'https://www.iesdouyin.com/share/video/$videoId/';
-    final cookieHeader = cookies?.headerForUrl(shareUrl) ??
-        cookies?.headerForUrl('https://www.douyin.com/');
-    final html = await ResolverHttpHelper.getText(
-      shareUrl,
-      headers: {
-        'User-Agent': _mobileUa,
-        'Referer': 'https://www.iesdouyin.com/',
-        'Accept-Language': 'zh-CN,zh;q=0.9',
-        if (cookieHeader != null && cookieHeader.isNotEmpty)
-          'Cookie': cookieHeader,
-      },
-    );
-
-    final parsed = parseSharePageDetail(html);
+    final candidatePages = [
+      'https://m.douyin.com/share/video/$videoId/',
+      'https://www.iesdouyin.com/share/video/$videoId/',
+    ];
+    ({String? url, String? title, String? filterReason}) parsed =
+        (url: null, title: null, filterReason: null);
+    for (final shareUrl in candidatePages) {
+      final cookieHeader = cookies?.headerForUrl(shareUrl) ??
+          cookies?.headerForUrl('https://www.douyin.com/');
+      try {
+        final html = await ResolverHttpHelper.getText(
+          shareUrl,
+          headers: {
+            'User-Agent': _mobileUa,
+            'Referer': 'https://www.douyin.com/',
+            'Accept-Language': 'zh-CN,zh;q=0.9',
+            if (cookieHeader != null && cookieHeader.isNotEmpty)
+              'Cookie': cookieHeader,
+          },
+        );
+        parsed = parseSharePageDetail(html);
+        if (parsed.url != null || parsed.filterReason != null) break;
+      } catch (_) {
+        // 尝试下一个分享域名
+      }
+    }
     if (parsed.url == null || parsed.title == null) {
       if (parsed.filterReason != null) {
         throw FormatException(
@@ -188,18 +201,30 @@ class DouyinResolver implements VideoSourceResolver {
   }
 
   Future<String> _followMobileRedirect(String url) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    var current = Uri.parse(url);
     try {
-      final req = await client.getUrl(Uri.parse(url));
-      req.headers.set('User-Agent', _mobileUa);
-      req.followRedirects = true;
-      req.maxRedirects = 6;
-      final resp = await req.close().timeout(const Duration(seconds: 10));
-      await resp.drain<void>();
-      if (resp.redirects.isNotEmpty) {
-        return resp.redirects.last.location.toString();
+      for (var hop = 0; hop < 6; hop++) {
+        final req =
+            await client.getUrl(current).timeout(const Duration(seconds: 8));
+        req.headers.set('User-Agent', _mobileUa);
+        req.headers.set('Referer', 'https://www.douyin.com/');
+        req.headers.set('Range', 'bytes=0-0');
+        req.followRedirects = false;
+        final resp = await req.close().timeout(const Duration(seconds: 8));
+        final loc = resp.headers.value(HttpHeaders.locationHeader)?.trim();
+        if (resp.isRedirect && loc != null && loc.isNotEmpty) {
+          await resp
+              .drain<void>()
+              .timeout(const Duration(seconds: 2), onTimeout: () {});
+          current = current.resolve(loc);
+          continue;
+        }
+        // 若最终跳点被 CDN 拒绝（403/404），退回原 play 地址交由 libmpv 自主追跳
+        if (resp.statusCode >= 400) return url;
+        return current.toString();
       }
-      return url;
+      return current.toString();
     } catch (_) {
       return url;
     } finally {

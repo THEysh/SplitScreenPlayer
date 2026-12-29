@@ -14,6 +14,7 @@ import 'package:split_screen_player/core/services/resolvers/douyu_live_resolver.
 import 'package:split_screen_player/core/services/resolvers/pornhub_parser.dart';
 import 'package:split_screen_player/core/services/resolvers/video_source_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/yt_dlp_quality_parser.dart';
+import 'package:split_screen_player/core/services/resolvers/yt_dlp_resolver.dart';
 import 'package:split_screen_player/core/services/web_video_resolver.dart';
 import 'package:split_screen_player/core/utils/video_url_detector.dart';
 import 'package:split_screen_player/features/controls/pane_speed_badge.dart';
@@ -483,6 +484,21 @@ void main() {
       expect(
         extractVideoUrlFromText('https://www.bilibili.com/'),
         isNull,
+      );
+    });
+
+    test('YtDlpResolver.normalizeTargetUrl converts Douyin discover?modal_id to /video/<id>', () {
+      expect(
+        YtDlpResolver.normalizeTargetUrl(
+          'https://www.douyin.com/discover?modal_id=7159502929156705567',
+        ),
+        'https://www.douyin.com/video/7159502929156705567',
+      );
+      expect(
+        YtDlpResolver.normalizeTargetUrl(
+          'https://www.youtube.com/watch?v=Sa5i1CCaZ34',
+        ),
+        'https://www.youtube.com/watch?v=Sa5i1CCaZ34',
       );
     });
 

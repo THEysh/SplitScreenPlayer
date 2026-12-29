@@ -103,7 +103,7 @@ class YtDlpResolver implements VideoSourceResolver {
     }
 
     final bin = _binary;
-    final url = rawUrl.trim();
+    final url = await _resolveBilibiliSeasonIfNeeded(rawUrl.trim());
     final effectiveProxy = await SystemProxyService.resolveEffective(
       manualProxy: proxy,
       followSystem: followSystemProxy,
@@ -171,11 +171,55 @@ class YtDlpResolver implements VideoSourceResolver {
       '/bestvideo+bestaudio'
       '/best';
 
+  static final RegExp _douyinModalIdRegex = RegExp(r'[?&]modal_id=(\d{10,25})');
+  static final RegExp _biliSeasonRegex =
+      RegExp(r'bilibili\.com/bangumi/play/ss(\d+)', caseSensitive: false);
+
+  /// 若为 B站番剧整季页 `ss<id>`，通过公开 PGC 接口展开为首集 `ep<id>` 再交由 yt-dlp 解析
+  static Future<String> _resolveBilibiliSeasonIfNeeded(String url) async {
+    final m = _biliSeasonRegex.firstMatch(url);
+    if (m == null) return url;
+    try {
+      final json = await ResolverHttpHelper.getJson(
+        'https://api.bilibili.com/pgc/view/web/season?season_id=${m.group(1)}',
+        headers: const {
+          'User-Agent': ResolverHttpHelper.defaultUserAgent,
+          'Referer': 'https://www.bilibili.com/',
+        },
+      ).timeout(const Duration(seconds: 6));
+      final episodes = (json['result'] as Map?)?['episodes'];
+      if (episodes is List && episodes.isNotEmpty && episodes.first is Map) {
+        final epId = (episodes.first as Map)['id'];
+        if (epId != null) {
+          return 'https://www.bilibili.com/bangumi/play/ep$epId';
+        }
+      }
+    } catch (_) {
+      // 接口失败则回退原链接交由 yt-dlp 处理
+    }
+    return url;
+  }
+
+  /// 将部分 yt-dlp 不识别的网页变体归一化为标准播放页（如抖音 `discover?modal_id=` → `/video/<id>`）
+  static String normalizeTargetUrl(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    final uri = Uri.tryParse(trimmed);
+    final host = uri?.host.toLowerCase() ?? '';
+    if (host == 'douyin.com' || host.endsWith('.douyin.com')) {
+      final m = _douyinModalIdRegex.firstMatch(trimmed);
+      if (m != null) {
+        return 'https://www.douyin.com/video/${m.group(1)}';
+      }
+    }
+    return trimmed;
+  }
+
   static List<String> buildArguments(
     String url, {
     String? proxy,
     String? cookies,
   }) {
+    final targetUrl = normalizeTargetUrl(url);
     final trimmedProxy = proxy?.trim();
     final trimmedCookies = cookies?.trim();
     return [
@@ -198,7 +242,7 @@ class YtDlpResolver implements VideoSourceResolver {
             : ['--cookies', trimmedCookies]),
       '-f',
       preferredFormatSelector,
-      url,
+      targetUrl,
     ];
   }
 

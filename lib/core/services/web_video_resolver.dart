@@ -132,6 +132,8 @@ class WebVideoResolver {
     'douyin.com',
     'iesdouyin.com',
     'pornhub.com',
+    'pornhub.net',
+    'pornhub.org',
     '91porn.com',
     'x.com',
     'twitter.com',
