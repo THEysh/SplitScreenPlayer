@@ -103,10 +103,10 @@ class PlayerPoolService {
         platform.setProperty('video-sync', 'audio');
         platform.setProperty('cache', 'yes');
         platform.setProperty('network-timeout', '15');
-        // 恢复 HTTP Keep-Alive 长连接复用（移除 multiple_requests=0），大幅减少代理下 TLS 重复握手延迟
+        // 开启 HTTP Keep-Alive 长连接复用（含 HLS 分片复用 TCP/TLS），减少代理下重复握手卡顿
         platform.setProperty(
           'stream-lavf-o',
-          'reconnect=1,reconnect_streamed=1,reconnect_delay_max=3',
+          'reconnect=1,reconnect_streamed=1,reconnect_delay_max=3,http_persistent=1',
         );
         if (_httpProxy != null) _applyHttpProxy(player);
       }
@@ -143,6 +143,20 @@ class PlayerPoolService {
     _instances.clear();
     for (final instance in instances) {
       await instance.dispose();
+    }
+  }
+
+  /// 开关 libmpv 视频轨渲染（iOS 切后台保活音频时置为 false 避免 Metal/GPU 挂起，回前台置为 true 恢复画面）
+  static Future<void> setVideoTrackEnabled(
+    Player player, {
+    required bool enabled,
+  }) async {
+    final platform = player.platform;
+    if (platform is! NativePlayer) return;
+    try {
+      await platform.setProperty('vid', enabled ? 'auto' : 'no');
+    } catch (_) {
+      // 忽略已销毁实例或测试环境异常
     }
   }
 

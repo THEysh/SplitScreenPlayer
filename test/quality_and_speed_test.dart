@@ -213,9 +213,20 @@ void main() {
         ],
       };
 
+      // 默认 preferHls=false：优先 HTTPS DASH 高速长连接
+      final httpsRes = YtDlpQualityParser.extract(
+        ytJson,
+        videoQuality: VideoQualityPreference.max,
+      );
+      expect(httpsRes.selected?.height, 2160);
+      expect(httpsRes.selected?.videoUrl, 'https://rr1.googlevideo.com/2160_https.webm');
+      expect(httpsRes.selected?.audioUrl, 'https://rr1.googlevideo.com/audio_140.m4a');
+
+      // 探活 403 回退 preferHls=true：无缝切换 m3u8_native 视频 + 原声高码率 HLS 音轨
       final res = YtDlpQualityParser.extract(
         ytJson,
         videoQuality: VideoQualityPreference.max,
+        preferHls: true,
       );
       expect(res.selected?.height, 2160);
       expect(res.selected?.videoUrl, 'https://manifest.googlevideo.com/2160_hls.m3u8');

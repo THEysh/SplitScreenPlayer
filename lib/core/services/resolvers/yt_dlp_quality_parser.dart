@@ -5,20 +5,21 @@ import '../../models/video_quality.dart';
 /// 优先硬件解码友好的编码（H.264/avc1 > VP9 > AV1），保证 Win/iOS/Android 高清流畅播放。
 abstract final class YtDlpQualityParser {
   /// 返回按分辨率从高到低排好序的全部清晰度选项与默认选中项
+  /// [preferHls] 为 true 时优先 `m3u8_native`（用于 YouTube HTTPS DASH 触发 403 时的无缝回退）；
+  /// 默认 false 优先 HTTPS 长连接流（高吞吐、拖动秒开）。
   static ({
     List<MediaQualityOption> qualities,
     MediaQualityOption? selected,
   }) extract(
     Map<String, dynamic> json, {
     VideoQualityPreference videoQuality = VideoQualityPreference.max,
+    bool preferHls = false,
   }) {
     final formats = json['formats'];
     if (formats is! List || formats.isEmpty) {
       return (qualities: const [], selected: null);
     }
 
-    final extractor = ((json['extractor'] as String?) ?? '').toLowerCase();
-    final preferHls = extractor.startsWith('youtube');
     final bestAudioUrl = _pickBestAudioUrl(formats, preferHls: preferHls);
     final byHeight = <int, ({MediaQualityOption opt, int score})>{};
 

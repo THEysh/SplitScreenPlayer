@@ -149,12 +149,71 @@ class YtDlpResolver implements VideoSourceResolver {
       throw const FormatException('yt-dlp 返回格式异常');
     }
 
-    return parseInfoJson(
+    final primary = parseInfoJson(
       decoded,
       fallbackTitle: url,
       sourceUrl: url,
       videoQuality: videoQuality,
+      preferHls: false,
     );
+
+    // YouTube 点播：优先 HTTPS DASH（长连接 3MB/s+）；做 1 字节快速探活，遇 403 风控自动无缝切 HLS
+    final extractor = ((decoded['extractor'] as String?) ?? '').toLowerCase();
+    if (extractor.startsWith('youtube') &&
+        !primary.isLive &&
+        !primary.url.contains('manifest.googlevideo.com') &&
+        !primary.url.toLowerCase().contains('.m3u8')) {
+      final readable = await _probeFirstByteReadable(
+        primary.url,
+        headers: primary.httpHeaders,
+        proxy: effectiveProxy,
+      );
+      if (!readable) {
+        final hlsFallback = parseInfoJson(
+          decoded,
+          fallbackTitle: url,
+          sourceUrl: url,
+          videoQuality: videoQuality,
+          preferHls: true,
+        );
+        if (hlsFallback.url != primary.url) return hlsFallback;
+      }
+    }
+    return primary;
+  }
+
+  /// 对选中直链发一次 1 字节 Range 探活（仅测首字节状态码，用于识别 YouTube HTTPS 403 风控）
+  static Future<bool> _probeFirstByteReadable(
+    String url, {
+    required Map<String, String> headers,
+    String? proxy,
+  }) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+    if (proxy != null && ResolverHttpHelper.isHttpProxy(proxy)) {
+      final p = Uri.tryParse(proxy);
+      if (p != null && p.host.isNotEmpty) {
+        final port = p.hasPort ? p.port : 80;
+        client.findProxy = (_) => 'PROXY ${p.host}:$port';
+      }
+    }
+    try {
+      final req = await client
+          .getUrl(Uri.parse(url))
+          .timeout(const Duration(seconds: 4));
+      headers.forEach(req.headers.set);
+      req.headers.set('Range', 'bytes=0-0');
+      req.headers.set(HttpHeaders.connectionHeader, 'close');
+      final resp = await req.close().timeout(const Duration(seconds: 4));
+      await resp.drain<void>().timeout(
+            const Duration(seconds: 2),
+            onTimeout: () {},
+          );
+      return resp.statusCode == 200 || resp.statusCode == 206;
+    } catch (_) {
+      return false;
+    } finally {
+      client.close(force: true);
+    }
   }
 
   /// 组装 yt-dlp 命令行参数（纯函数，便于单元测试）
@@ -294,6 +353,7 @@ class YtDlpResolver implements VideoSourceResolver {
     required String fallbackTitle,
     String? sourceUrl,
     VideoQualityPreference videoQuality = VideoQualityPreference.max,
+    bool preferHls = false,
   }) {
     final type = (json['_type'] as String?)?.toLowerCase();
     if (type == 'playlist' || type == 'multi_video') {
@@ -309,7 +369,11 @@ class YtDlpResolver implements VideoSourceResolver {
     // 优先提取全清晰度档位（含 YouTube 等站点的 DASH 1080p/2K/4K 音画分离流）
     final extracted = isLive
         ? (qualities: const <MediaQualityOption>[], selected: null)
-        : YtDlpQualityParser.extract(json, videoQuality: videoQuality);
+        : YtDlpQualityParser.extract(
+            json,
+            videoQuality: videoQuality,
+            preferHls: preferHls,
+          );
 
     String? streamUrl = extracted.selected?.videoUrl ?? (json['url'] as String?)?.trim();
     final String? audioUrl = extracted.selected?.audioUrl;

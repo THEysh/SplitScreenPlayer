@@ -1,5 +1,6 @@
 import AVFoundation
 import Flutter
+import MediaPlayer
 import UIKit
 
 @main
@@ -9,12 +10,15 @@ import UIKit
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     configureAudioSession()
+    application.beginReceivingRemoteControlEvents()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
-    registerUpdaterChannel(with: engineBridge.applicationRegistrar.messenger())
+    let messenger = engineBridge.applicationRegistrar.messenger()
+    registerUpdaterChannel(with: messenger)
+    registerAudioChannel(with: messenger)
   }
 
   private func registerUpdaterChannel(with messenger: FlutterBinaryMessenger) {
@@ -38,11 +42,36 @@ import UIKit
     }
   }
 
-  /// 配置多路音频混音会话，防止 iOS 上多个 libmpv 实例互相抢占音频焦点导致静音
+  private func registerAudioChannel(with messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(
+      name: "split_screen_player/audio",
+      binaryMessenger: messenger
+    )
+    channel.setMethodCallHandler { [weak self] call, result in
+      switch call.method {
+      case "prepareBackgroundAudio":
+        let args = call.arguments as? [String: Any]
+        let title = (args?["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self?.configureAudioSession()
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+          MPMediaItemPropertyTitle: (title?.isEmpty == false ? title! : "SplitScreenPlayer"),
+          MPNowPlayingInfoPropertyPlaybackRate: 1.0,
+        ]
+        result(true)
+      case "clearBackgroundAudio":
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        result(true)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  /// 配置独占播放会话（同进程多路 libmpv 原生内部混音，移除 .mixWithOthers 以确保 iOS 授予后台播放保活权）
   private func configureAudioSession() {
     do {
       let session = AVAudioSession.sharedInstance()
-      try session.setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
+      try session.setCategory(.playback, mode: .moviePlayback, options: [])
       try session.setActive(true)
     } catch {
       NSLog("SplitScreenPlayer: Failed to configure AVAudioSession: \(error)")

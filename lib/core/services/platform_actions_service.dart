@@ -54,6 +54,32 @@ abstract final class PlatformActionsService {
     );
   }
 
+  static const MethodChannel _iosAudioChannel =
+      MethodChannel('split_screen_player/audio');
+
+  /// iOS 切后台保持播放前：重新激活 AVAudioSession 并更新锁屏 NowPlaying 元数据
+  static Future<void> prepareIosBackgroundAudio({required String title}) async {
+    if (kIsWeb || !Platform.isIOS) return;
+    try {
+      await _iosAudioChannel.invokeMethod<bool>(
+        'prepareBackgroundAudio',
+        {'title': title},
+      );
+    } catch (_) {
+      // 测试环境或非原生容器忽略
+    }
+  }
+
+  /// iOS 回到前台后清理临时锁屏元数据
+  static Future<void> clearIosBackgroundAudio() async {
+    if (kIsWeb || !Platform.isIOS) return;
+    try {
+      await _iosAudioChannel.invokeMethod<bool>('clearBackgroundAudio');
+    } catch (_) {
+      // 测试环境或非原生容器忽略
+    }
+  }
+
   /// 移动端切换屏幕方向锁定
   static Future<void> applyOrientationLock(OrientationLockMode mode) async {
     if (!isMobile) return;

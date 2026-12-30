@@ -64,6 +64,7 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
   final Map<int, int> _openGeneration = {};
   final Map<int, String?> _lastResolverName = {};
   final Map<int, bool> _stageCFallbackUsed = {};
+  final Set<int> _iosBgVideoDisabledSlots = {};
   final List<int> _playingLruOrder = [];
   Timer? _sessionSaveTimer;
   bool _initialized = false;
@@ -357,7 +358,52 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
     final bgPolicy = ref.read(settingsProvider).backgroundPolicy;
     if (bgPolicy == BackgroundPolicy.pauseAll) {
       await pauseAll();
+      return;
     }
+    // iOS 切后台保持播放：停用视频轨渲染（vid=no）防止系统挂起 GPU 管线，仅保留音频解码并激活原生音频会话
+    if (!kIsWeb && Platform.isIOS) {
+      String? activeTitle;
+      final activeSlotId = ref.read(layoutProvider).activeSlotId;
+      var newlyDisabled = false;
+      for (var i = 0; i < state.length; i++) {
+        final slot = state[i];
+        if (!slot.isPlaying || !slot.hasMedia) continue;
+        if (_iosBgVideoDisabledSlots.contains(i)) continue;
+        final instance = _pool.getSlotOrNull(i);
+        if (instance == null) continue;
+        await PlayerPoolService.setVideoTrackEnabled(
+          instance.player,
+          enabled: false,
+        );
+        _iosBgVideoDisabledSlots.add(i);
+        newlyDisabled = true;
+        if (i == activeSlotId || activeTitle == null) {
+          activeTitle = slot.currentMedia?.title;
+        }
+      }
+      if (newlyDisabled) {
+        await PlatformActionsService.prepareIosBackgroundAudio(
+          title: activeTitle ?? 'SplitScreenPlayer',
+        );
+      }
+    }
+  }
+
+  /// 响应 App 回到前台：恢复此前在 iOS 后台临时关闭的视频轨渲染
+  Future<void> handleAppResumed() async {
+    if (_iosBgVideoDisabledSlots.isEmpty) return;
+    final toRestore = _iosBgVideoDisabledSlots.toList(growable: false);
+    _iosBgVideoDisabledSlots.clear();
+    for (final slotId in toRestore) {
+      final instance = _pool.getSlotOrNull(slotId);
+      if (instance != null) {
+        await PlayerPoolService.setVideoTrackEnabled(
+          instance.player,
+          enabled: true,
+        );
+      }
+    }
+    await PlatformActionsService.clearIosBackgroundAudio();
   }
 
   Future<void> seek(int slotId, Duration position) async {

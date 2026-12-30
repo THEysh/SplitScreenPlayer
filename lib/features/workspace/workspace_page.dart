@@ -40,7 +40,10 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
     _lifecycleListener = AppLifecycleListener(
       onPause: () => ref.read(slotsProvider.notifier).handleAppPaused(),
       onHide: () => ref.read(slotsProvider.notifier).handleAppPaused(),
-      onResume: _checkClipboardForVideoUrl,
+      onResume: () {
+        ref.read(slotsProvider.notifier).handleAppResumed();
+        _checkClipboardForVideoUrl();
+      },
     );
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
