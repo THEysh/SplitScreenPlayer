@@ -850,10 +850,13 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
       }),
       player.stream.error.listen((error) {
         final lower = error.toLowerCase();
-        // 忽略 libmpv 打开大体积网络 MKV 时的非致命日志，避免误遮挡正常播放的画面
+        // 忽略 libmpv 非致命日志（大体积网络 MKV 缓存提示、无可用音频设备时降级静音播放），避免误遮挡正常画面
         if (error.isEmpty ||
             lower.contains('failed to create file cache') ||
-            lower.contains('property not found')) {
+            lower.contains('property not found') ||
+            lower.contains('could not open/initialize audio device') ||
+            lower.contains('no audio output driver') ||
+            lower.contains('audio: no sound')) {
           return;
         }
         // 阶段 C 起播失败自动降级：尚未出画面前遇拉流/格式报错，自动跳过当前引擎切下一解析器（每槽最多 1 次）

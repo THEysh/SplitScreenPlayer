@@ -47,10 +47,160 @@ class WorkspaceTopToolbar extends StatelessWidget {
     final isCompactScreen = MediaQuery.sizeOf(context).width < 520;
     final isGridActive = layout.layoutType == SplitLayoutType.customGrid;
 
+    final scrollableControls = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          if (!isCompactScreen) ...[
+            const Icon(
+              Icons.grid_view_rounded,
+              size: 20,
+              color: Color(0xFF3B82F6),
+            ),
+            const SizedBox(width: 8),
+            const Text(
+              'SplitScreenPlayer',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.2,
+              ),
+            ),
+            const SizedBox(width: 16),
+          ],
+          if (layout.fullscreenSlotId != null) ...[
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                textStyle: const TextStyle(fontSize: 12),
+              ),
+              onPressed: onExitFullscreen,
+              icon: const Icon(Icons.fullscreen_exit_rounded, size: 16),
+              label: Text(
+                '退出窗口 ${layout.fullscreenSlotId! + 1} 全屏 (Esc)',
+              ),
+            ),
+            const SizedBox(width: 12),
+          ],
+          // 统一的 3 项布局栏：点击「自由网格」直接进入独立设计页
+          _LayoutModeBar(
+            currentType: layout.layoutType,
+            gridLabel: isGridActive
+                ? '自由网格 (${layout.gridRows}×${layout.gridColumns})'
+                : '自由网格',
+            onSelectStandard: onLayoutChanged,
+            onTapFreeGrid: onOpenGridDesigner,
+          ),
+          const SizedBox(width: 12),
+          SegmentedButton<AudioPolicy>(
+            showSelectedIcon: false,
+            style: ButtonStyle(
+              visualDensity: VisualDensity.compact,
+              textStyle: WidgetStateProperty.all(
+                const TextStyle(fontSize: 12),
+              ),
+            ),
+            segments: const [
+              ButtonSegment(
+                value: AudioPolicy.allActive,
+                icon: Icon(Icons.surround_sound_outlined, size: 16),
+                label: Text('全部出声'),
+              ),
+              ButtonSegment(
+                value: AudioPolicy.activeOnly,
+                icon: Icon(Icons.spatial_audio_off_outlined, size: 16),
+                label: Text('仅激活窗口'),
+              ),
+            ],
+            selected: {audioPolicy},
+            onSelectionChanged: (selection) =>
+                onAudioPolicyChanged(selection.first),
+          ),
+          const SizedBox(width: 10),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              textStyle: const TextStyle(fontSize: 12),
+            ),
+            onPressed: onSoloActive,
+            icon: const Icon(Icons.volume_off_outlined, size: 16),
+            label: Text('静音其他 (保留窗口 ${layout.activeSlotId + 1})'),
+          ),
+          const SizedBox(width: 6),
+          TextButton(
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              textStyle: const TextStyle(fontSize: 12),
+            ),
+            onPressed: onUnmuteAll,
+            child: const Text('全部取消静音'),
+          ),
+        ],
+      ),
+    );
+
+    final actionButtons = <Widget>[
+      IconButton(
+        tooltip: 'IPTV / M3U 频道',
+        visualDensity: VisualDensity.compact,
+        onPressed: onOpenIptv,
+        icon: const Icon(Icons.live_tv_rounded, size: 19),
+      ),
+      IconButton(
+        tooltip: '检测剪贴板视频链接',
+        visualDensity: VisualDensity.compact,
+        onPressed: onCheckClipboard,
+        icon: const Icon(Icons.content_paste_go_rounded, size: 19),
+      ),
+      IconButton(
+        tooltip: activeDownloadCount > 0
+            ? '下载管理（$activeDownloadCount 个进行中）'
+            : '下载管理',
+        visualDensity: VisualDensity.compact,
+        onPressed: onOpenDownloads,
+        icon: Badge(
+          isLabelVisible: activeDownloadCount > 0,
+          label: Text('$activeDownloadCount'),
+          child: const Icon(Icons.download_for_offline_outlined, size: 19),
+        ),
+      ),
+      if (PlatformActionsService.isMobile && onCycleOrientationLock != null)
+        IconButton(
+          tooltip: '屏幕方向：${orientationLock.label}（点击切换）',
+          visualDensity: VisualDensity.compact,
+          onPressed: onCycleOrientationLock,
+          icon: Icon(
+            switch (orientationLock) {
+              OrientationLockMode.auto => Icons.screen_rotation_outlined,
+              OrientationLockMode.landscape =>
+                Icons.screen_lock_landscape_rounded,
+              OrientationLockMode.portrait =>
+                Icons.screen_lock_portrait_rounded,
+            },
+            size: 19,
+            color: orientationLock == OrientationLockMode.auto
+                ? null
+                : const Color(0xFF60A5FA),
+          ),
+        ),
+      IconButton(
+        tooltip: '收起顶部工具栏 (T)',
+        visualDensity: VisualDensity.compact,
+        onPressed: onCollapseToolbar,
+        icon: const Icon(Icons.keyboard_arrow_up_rounded),
+      ),
+      IconButton(
+        tooltip: '设置与常用视频源',
+        visualDensity: VisualDensity.compact,
+        onPressed: onOpenSettings,
+        icon: const Icon(Icons.settings_outlined),
+      ),
+    ];
+
     return Container(
       padding: EdgeInsets.symmetric(
-        horizontal: isCompactScreen ? 8 : 12,
-        vertical: 8,
+        horizontal: isCompactScreen ? 10 : 12,
+        vertical: isCompactScreen ? 6 : 8,
       ),
       decoration: const BoxDecoration(
         color: Color(0xFF131720),
@@ -58,159 +208,45 @@ class WorkspaceTopToolbar extends StatelessWidget {
           bottom: BorderSide(color: Color(0xFF232936)),
         ),
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.grid_view_rounded,
-                    size: 20,
-                    color: Color(0xFF3B82F6),
-                  ),
-                  if (!isCompactScreen) ...[
-                    const SizedBox(width: 8),
-                    const Text(
-                      'SplitScreenPlayer',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.2,
+      child: isCompactScreen
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.grid_view_rounded,
+                      size: 18,
+                      color: Color(0xFF3B82F6),
+                    ),
+                    const SizedBox(width: 6),
+                    const Expanded(
+                      child: Text(
+                        'SplitScreen',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.2,
+                        ),
                       ),
                     ),
+                    ...actionButtons,
                   ],
-                  SizedBox(width: isCompactScreen ? 10 : 16),
-                  if (layout.fullscreenSlotId != null) ...[
-                    FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        textStyle: const TextStyle(fontSize: 12),
-                      ),
-                      onPressed: onExitFullscreen,
-                      icon: const Icon(Icons.fullscreen_exit_rounded, size: 16),
-                      label: Text(
-                        '退出窗口 ${layout.fullscreenSlotId! + 1} 全屏 (Esc)',
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                  ],
-                  // 统一的 4 项布局栏：点击「自由网格」直接进入独立设计页（无需多余的第二个按钮）
-                  _LayoutModeBar(
-                    currentType: layout.layoutType,
-                    gridLabel: isGridActive
-                        ? '自由网格 (${layout.gridRows}×${layout.gridColumns})'
-                        : '自由网格',
-                    onSelectStandard: onLayoutChanged,
-                    onTapFreeGrid: onOpenGridDesigner,
-                  ),
-                  const SizedBox(width: 12),
-                  SegmentedButton<AudioPolicy>(
-                    showSelectedIcon: false,
-                    style: ButtonStyle(
-                      visualDensity: VisualDensity.compact,
-                      textStyle: WidgetStateProperty.all(
-                        const TextStyle(fontSize: 12),
-                      ),
-                    ),
-                    segments: const [
-                      ButtonSegment(
-                        value: AudioPolicy.allActive,
-                        icon: Icon(Icons.surround_sound_outlined, size: 16),
-                        label: Text('全部出声'),
-                      ),
-                      ButtonSegment(
-                        value: AudioPolicy.activeOnly,
-                        icon: Icon(Icons.spatial_audio_off_outlined, size: 16),
-                        label: Text('仅激活窗口'),
-                      ),
-                    ],
-                    selected: {audioPolicy},
-                    onSelectionChanged: (selection) =>
-                        onAudioPolicyChanged(selection.first),
-                  ),
-                  const SizedBox(width: 10),
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      textStyle: const TextStyle(fontSize: 12),
-                    ),
-                    onPressed: onSoloActive,
-                    icon: const Icon(Icons.volume_off_outlined, size: 16),
-                    label: Text('静音其他 (保留窗口 ${layout.activeSlotId + 1})'),
-                  ),
-                  const SizedBox(width: 6),
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      textStyle: const TextStyle(fontSize: 12),
-                    ),
-                    onPressed: onUnmuteAll,
-                    child: const Text('全部取消静音'),
-                  ),
-                ],
-              ),
+                ),
+                const SizedBox(height: 4),
+                scrollableControls,
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(child: scrollableControls),
+                const SizedBox(width: 4),
+                ...actionButtons,
+              ],
             ),
-          ),
-          const SizedBox(width: 4),
-          IconButton(
-            tooltip: 'IPTV / M3U 频道',
-            visualDensity: VisualDensity.compact,
-            onPressed: onOpenIptv,
-            icon: const Icon(Icons.live_tv_rounded, size: 19),
-          ),
-          IconButton(
-            tooltip: '检测剪贴板视频链接',
-            visualDensity: VisualDensity.compact,
-            onPressed: onCheckClipboard,
-            icon: const Icon(Icons.content_paste_go_rounded, size: 19),
-          ),
-          IconButton(
-            tooltip: activeDownloadCount > 0
-                ? '下载管理（$activeDownloadCount 个进行中）'
-                : '下载管理',
-            visualDensity: VisualDensity.compact,
-            onPressed: onOpenDownloads,
-            icon: Badge(
-              isLabelVisible: activeDownloadCount > 0,
-              label: Text('$activeDownloadCount'),
-              child: const Icon(Icons.download_for_offline_outlined, size: 19),
-            ),
-          ),
-          if (PlatformActionsService.isMobile && onCycleOrientationLock != null)
-            IconButton(
-              tooltip: '屏幕方向：${orientationLock.label}（点击切换）',
-              visualDensity: VisualDensity.compact,
-              onPressed: onCycleOrientationLock,
-              icon: Icon(
-                switch (orientationLock) {
-                  OrientationLockMode.auto => Icons.screen_rotation_outlined,
-                  OrientationLockMode.landscape =>
-                    Icons.screen_lock_landscape_rounded,
-                  OrientationLockMode.portrait =>
-                    Icons.screen_lock_portrait_rounded,
-                },
-                size: 19,
-                color: orientationLock == OrientationLockMode.auto
-                    ? null
-                    : const Color(0xFF60A5FA),
-              ),
-            ),
-          IconButton(
-            tooltip: '收起顶部工具栏 (T)',
-            visualDensity: VisualDensity.compact,
-            onPressed: onCollapseToolbar,
-            icon: const Icon(Icons.keyboard_arrow_up_rounded),
-          ),
-          IconButton(
-            tooltip: '设置与常用视频源',
-            visualDensity: VisualDensity.compact,
-            onPressed: onOpenSettings,
-            icon: const Icon(Icons.settings_outlined),
-          ),
-        ],
-      ),
     );
   }
 }

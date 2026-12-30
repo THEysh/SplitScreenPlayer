@@ -491,7 +491,9 @@ class _VideoPaneState extends ConsumerState<VideoPane> {
                     Text(
                       _isFileDraggingOver
                           ? '松开鼠标即可在此窗口播放'
-                          : '选择视频源或直接拖入本地视频（支持多选加入队列）',
+                          : (_isTouchDevice
+                              ? '选择本地视频或粘贴网络链接（支持多选加入队列）'
+                              : '选择视频源或直接拖入本地视频（支持多选加入队列）'),
                       textAlign: TextAlign.center,
                       style:
                           const TextStyle(fontSize: 12, color: Colors.white60),

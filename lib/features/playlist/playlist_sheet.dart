@@ -14,6 +14,10 @@ Future<void> showPlaylistSheet({
   return showModalBottomSheet<void>(
     context: context,
     backgroundColor: const Color(0xFF161B22),
+    showDragHandle: true,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+    ),
     isScrollControlled: true,
     builder: (context) => _PlaylistSheet(slotId: slotId),
   );

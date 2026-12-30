@@ -66,7 +66,9 @@ class PaneTopBar extends ConsumerWidget {
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final isNarrow = constraints.maxWidth < 290;
+          // 手机竖屏单窗宽约 360~400px，将队列/换位/换源收纳至「⋮」以留足视频标题显示空间
+          final isNarrow = constraints.maxWidth < 420;
+          final isUltraNarrow = constraints.maxWidth < 260;
 
           return Row(
             children: [
@@ -100,7 +102,7 @@ class PaneTopBar extends ConsumerWidget {
                         ),
                         const SizedBox(width: 2),
                         Text(
-                          isNarrow
+                          isUltraNarrow
                               ? '#${slot.slotId + 1}'
                               : '窗口 ${slot.slotId + 1}',
                           style: const TextStyle(
@@ -183,7 +185,7 @@ class PaneTopBar extends ConsumerWidget {
                 onOpenPlaylist: onOpenPlaylist,
                 onClearSource: onClearSource,
               ),
-              if (!isNarrow)
+              if (!isUltraNarrow)
                 IconButton(
                   tooltip: '关闭当前视频',
                   iconSize: 18,

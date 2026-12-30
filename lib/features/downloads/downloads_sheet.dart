@@ -14,6 +14,10 @@ Future<void> showDownloadsSheet({required BuildContext context}) {
   return showModalBottomSheet<void>(
     context: context,
     backgroundColor: const Color(0xFF121722),
+    showDragHandle: true,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+    ),
     isScrollControlled: true,
     builder: (_) => const _DownloadsSheet(),
   );

@@ -15,6 +15,10 @@ Future<void> showIptvSheet({
   return showModalBottomSheet<void>(
     context: context,
     backgroundColor: const Color(0xFF121722),
+    showDragHandle: true,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+    ),
     isScrollControlled: true,
     builder: (_) => _IptvSheet(targetSlotId: targetSlotId),
   );
@@ -207,44 +211,72 @@ class _IptvSheetState extends ConsumerState<_IptvSheet> {
   }
 
   Widget _buildHeader(BuildContext context, IptvState iptv) {
+    final isCompact = MediaQuery.sizeOf(context).width < 460;
+    final importButtons = <Widget>[
+      TextButton.icon(
+        style: TextButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          textStyle: const TextStyle(fontSize: 12),
+        ),
+        onPressed: iptv.isLoading ? null : _importLocalM3u,
+        icon: const Icon(Icons.file_open_outlined, size: 15),
+        label: const Text('本地 M3U'),
+      ),
+      FilledButton.tonalIcon(
+        style: FilledButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          textStyle: const TextStyle(fontSize: 12),
+        ),
+        onPressed: iptv.isLoading ? null : _showAddOnlineDialog,
+        icon: const Icon(Icons.add_link_rounded, size: 15),
+        label: const Text('在线订阅'),
+      ),
+    ];
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 8, 6),
-      child: Row(
+      padding: const EdgeInsets.fromLTRB(16, 4, 8, 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.live_tv_rounded, size: 20, color: Color(0xFF3B82F6)),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'IPTV / M3U 频道 (${iptv.channels.length})',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          Row(
+            children: [
+              const Icon(
+                Icons.live_tv_rounded,
+                size: 20,
+                color: Color(0xFF3B82F6),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'IPTV / M3U 频道 (${iptv.channels.length})',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (!isCompact) ...importButtons,
+              IconButton(
+                tooltip: '关闭',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close_rounded, size: 20),
+              ),
+            ],
+          ),
+          if (isCompact)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, right: 8),
+              child: Row(
+                children: [
+                  importButtons[0],
+                  const SizedBox(width: 8),
+                  importButtons[1],
+                ],
+              ),
             ),
-          ),
-          TextButton.icon(
-            style: TextButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              textStyle: const TextStyle(fontSize: 12),
-            ),
-            onPressed: iptv.isLoading ? null : _importLocalM3u,
-            icon: const Icon(Icons.file_open_outlined, size: 15),
-            label: const Text('本地 M3U'),
-          ),
-          FilledButton.tonalIcon(
-            style: FilledButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              textStyle: const TextStyle(fontSize: 12),
-            ),
-            onPressed: iptv.isLoading ? null : _showAddOnlineDialog,
-            icon: const Icon(Icons.add_link_rounded, size: 15),
-            label: const Text('在线订阅'),
-          ),
-          IconButton(
-            tooltip: '关闭',
-            visualDensity: VisualDensity.compact,
-            onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(Icons.close_rounded, size: 20),
-          ),
         ],
       ),
     );

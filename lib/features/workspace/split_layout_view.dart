@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/grid_cell_spec.dart';
 import '../../core/models/layout_state.dart';
+import '../../core/services/platform_actions_service.dart';
 import '../../providers/layout_provider.dart';
 import 'video_pane.dart';
 
@@ -11,7 +12,8 @@ class SplitLayoutView extends ConsumerWidget {
   const SplitLayoutView({super.key});
 
   static const double _outerPadding = 8.0;
-  static const double _handleThickness = 10.0;
+  static double get _handleThickness =>
+      PlatformActionsService.isMobile ? 16.0 : 10.0;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -233,8 +235,8 @@ class _SplitHandleState extends State<_SplitHandle> {
             child: Center(
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 120),
-                width: isVerticalBar ? (active ? 4 : 2) : (active ? 48 : 32),
-                height: isVerticalBar ? (active ? 48 : 32) : (active ? 4 : 2),
+                width: isVerticalBar ? (active ? 4 : 3) : (active ? 52 : 36),
+                height: isVerticalBar ? (active ? 52 : 36) : (active ? 4 : 3),
                 decoration: BoxDecoration(
                   color: active
                       ? const Color(0xFF3B82F6)

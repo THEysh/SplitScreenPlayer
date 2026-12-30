@@ -22,10 +22,12 @@ class SettingsPage extends ConsumerWidget {
         title: const Text('设置与偏好'),
         backgroundColor: const Color(0xFF131720),
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: ListView(
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
               _SectionCard(
@@ -240,6 +242,7 @@ class SettingsPage extends ConsumerWidget {
           const AppUpdateCard(),
             ],
           ),
+        ),
         ),
       ),
     );

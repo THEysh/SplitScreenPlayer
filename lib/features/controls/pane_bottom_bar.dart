@@ -63,7 +63,10 @@ class PaneBottomBar extends ConsumerWidget {
           ),
           LayoutBuilder(
             builder: (context, constraints) {
-              final isCompact = constraints.maxWidth < 340;
+              // 手机竖屏单窗宽约 360~400px，完整桌面按钮组需要 ~480px+；
+              // 窄窗下将次要按钮交给右上角「⋮」PaneMoreMenu，避免 RenderFlex 溢出。
+              final isCompact = constraints.maxWidth < 480;
+              final isUltraCompact = constraints.maxWidth < 240;
               return Row(
                 children: [
                   if (slot.playlist.length > 1 && !isCompact)
@@ -154,9 +157,11 @@ class PaneBottomBar extends ConsumerWidget {
                       isNetwork: true,
                       enabled: controlsVisible,
                     ),
-                  PaneQualityButton(slot: slot, player: player),
-                  _buildRotateButton(slotsNotifier),
-                  _buildSpeedMenu(slotsNotifier),
+                  if (!isUltraCompact) ...[
+                    PaneQualityButton(slot: slot, player: player),
+                    _buildRotateButton(slotsNotifier),
+                    _buildSpeedMenu(slotsNotifier),
+                  ],
                   if (!isCompact) ...[
                     _buildAspectFitButton(slotsNotifier),
                     _buildSubtitleMenu(ref, slotsNotifier),

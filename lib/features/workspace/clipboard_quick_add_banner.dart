@@ -50,6 +50,8 @@ class ClipboardQuickAddBanner extends StatelessWidget {
               children: [
                 Text(
                   '检测到视频链接：${summarizeVideoUrl(url)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 12,
                     color: Color(0xFFE5E7EB),
