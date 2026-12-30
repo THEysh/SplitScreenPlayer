@@ -4,8 +4,11 @@
 
 .DESCRIPTION
   源码保留在 Windows，工作流通过 macOS 本地 ~/SplitScreenPlayer 执行：
+    .\scripts\wsm_ios.ps1             # 默认执行 up：自动判断热重载或重编译，始终保持模拟器最新
+    .\scripts\wsm_ios.ps1 up          # 智能更新（仅改 lib/ 秒级热重载；改版本号/依赖/ios/ 自动重编）
+    .\scripts\wsm_ios.ps1 watch       # 监听文件保存，自动保持 iOS 模拟器实时同步最新
     .\scripts\wsm_ios.ps1 sync        # 增量同步 Windows 源码到 WSM 本地盘
-    .\scripts\wsm_ios.ps1 run         # 启动/重启 iOS 模拟器上的 flutter run（带 pid-file）
+    .\scripts\wsm_ios.ps1 run         # 强制重新编译并启动 iOS 模拟器上的 flutter run
     .\scripts\wsm_ios.ps1 reload      # 同步并触发 Hot Reload (SIGUSR1) + 检查日志
     .\scripts\wsm_ios.ps1 restart     # 同步并触发 Hot Restart (SIGUSR2) + 检查日志
     .\scripts\wsm_ios.ps1 screenshot  # 截取当前 iOS 模拟器画面回传 Windows
@@ -17,8 +20,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('sync', 'run', 'reload', 'restart', 'screenshot', 'ipa', 'logs', 'stop', 'status')]
-    [string]$Action = 'status',
+    [ValidateSet('up', 'watch', 'sync', 'run', 'reload', 'restart', 'screenshot', 'ipa', 'logs', 'stop', 'status')]
+    [string]$Action = 'up',
 
     [string]$DeviceId = '',
     [string]$OutPath = '',
@@ -38,6 +41,7 @@ $RemoteWinMount = '/Users/wsm/winproj'
 $RemoteProject = '/Users/wsm/SplitScreenPlayer'
 $RemotePidFile = '/tmp/frun.pid'
 $RemoteLogFile = '/Users/wsm/flutter_run.log'
+$RemoteNativeHashFile = '/Users/wsm/.wsm_ios_native.sha'
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 
 function Invoke-WsmZsh {
@@ -272,8 +276,111 @@ exit 1
 "@
     Write-Host '[WSM] 正在后台启动 flutter run（等待应用就绪）...' -ForegroundColor Cyan
     $res = Invoke-WsmZsh -Script $startScript
+    Save-RemoteNativeHash
     Write-Host ("[WSM] 启动结果：{0}" -f ($res | Select-Object -Last 1)) -ForegroundColor Green
     Show-LogCheck -Lines 25
+}
+
+function Get-RemoteNativeHashScript {
+    return @"
+cd '$RemoteProject'
+{
+  [ -f pubspec.yaml ] && cat pubspec.yaml
+  [ -f pubspec.lock ] && cat pubspec.lock
+  [ -f ios/Podfile ] && cat ios/Podfile
+  [ -f ios/Runner/Info.plist ] && cat ios/Runner/Info.plist
+  find ios/Runner -maxdepth 3 \( -name '*.swift' -o -name '*.m' -o -name '*.h' -o -name '*.plist' -o -name '*.entitlements' \) -type f 2>/dev/null | sort | xargs cat 2>/dev/null || true
+} | shasum -a 256 | awk '{print `$1}'
+"@
+}
+
+function Save-RemoteNativeHash {
+    $hashScript = (Get-RemoteNativeHashScript) + "`n"
+    Invoke-WsmZsh -Script @"
+HASH=`$($hashScript)
+echo "`$HASH" > '$RemoteNativeHashFile'
+"@ | Out-Null
+}
+
+function Invoke-WsmUp {
+    Ensure-WsmReady
+    if (-not $NoSync) {
+        Invoke-WsmSync -ForcePubGet:$PubGet
+    }
+
+    $hashCmd = Get-RemoteNativeHashScript
+    $checkScript = @"
+CUR_HASH=`$($hashCmd)
+OLD_HASH=`$(cat '$RemoteNativeHashFile' 2>/dev/null || echo '')
+ALIVE='NO'
+if [ -f '$RemotePidFile' ]; then
+  PID=`$(cat '$RemotePidFile' 2>/dev/null || true)
+  if [ -n "`$PID" ] && kill -0 "`$PID" 2>/dev/null; then
+    ALIVE='YES'
+  fi
+fi
+if [ "`$ALIVE" != 'YES' ]; then
+  echo 'MODE:RUN:NOT_RUNNING'
+elif [ "`$CUR_HASH" != "`$OLD_HASH" ]; then
+  echo 'MODE:RUN:NATIVE_CHANGED'
+else
+  echo 'MODE:RELOAD'
+fi
+"@
+    $decision = (Invoke-WsmZsh -Script $checkScript | Select-Object -Last 1).Trim()
+    switch ($decision) {
+        'MODE:RELOAD' {
+            Write-Host '[WSM] 仅检测到 Dart 代码变更，执行秒级 Hot Reload...' -ForegroundColor Cyan
+            $script:NoSync = $true
+            Invoke-WsmSignal -Signal 'USR1' -Label 'Hot Reload'
+        }
+        'MODE:RUN:NATIVE_CHANGED' {
+            Write-Host '[WSM] 检测到 pubspec.yaml（版本号/依赖）或 ios/ 原生配置变更，自动重新编译安装...' -ForegroundColor Yellow
+            Invoke-WsmZsh -Script "cd '$RemoteProject' && flutter pub get" | ForEach-Object { Write-Host $_ }
+            $script:NoSync = $true
+            Invoke-WsmRun
+        }
+        default {
+            Write-Host '[WSM] 模拟器应用未运行，自动编译并启动最新版本...' -ForegroundColor Cyan
+            $script:NoSync = $true
+            Invoke-WsmRun
+        }
+    }
+}
+
+function Get-LocalSourceFingerprint {
+    $files = @()
+    $pub = Join-Path $ProjectRoot 'pubspec.yaml'
+    if (Test-Path $pub) { $files += Get-Item $pub }
+    foreach ($dir in @('lib', 'ios')) {
+        $p = Join-Path $ProjectRoot $dir
+        if (Test-Path $p) {
+            $files += Get-ChildItem -Path $p -Recurse -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -notmatch '\\ios\\(Pods|\.symlinks|Flutter\\ephemeral)\\' }
+        }
+    }
+    $lines = $files | Sort-Object FullName | ForEach-Object { "$($_.FullName)|$($_.LastWriteTimeUtc.Ticks)|$($_.Length)" }
+    return ($lines -join "`n")
+}
+
+function Invoke-WsmWatch {
+    Write-Host '[WSM] 启动实时监听模式（保存 lib/、pubspec.yaml 或 ios/ 自动同步更新模拟器，按 Ctrl+C 退出）...' -ForegroundColor Green
+    Invoke-WsmUp
+    $lastFp = Get-LocalSourceFingerprint
+    while ($true) {
+        Start-Sleep -Milliseconds 1200
+        $curFp = Get-LocalSourceFingerprint
+        if ($curFp -ne $lastFp) {
+            $lastFp = $curFp
+            Write-Host ("`n[WSM {0}] 检测到代码保存，自动更新 iOS 模拟器..." -f (Get-Date -Format 'HH:mm:ss')) -ForegroundColor Cyan
+            try {
+                $script:NoSync = $false
+                Invoke-WsmUp
+            } catch {
+                Write-Host "[WSM] 自动更新出错：$_" -ForegroundColor Red
+            }
+        }
+    }
 }
 
 function Invoke-WsmSignal {
@@ -423,6 +530,8 @@ fi
 }
 
 switch ($Action) {
+    'up'         { Invoke-WsmUp }
+    'watch'      { Invoke-WsmWatch }
     'sync'       { Invoke-WsmSync -ForcePubGet:$PubGet }
     'run'        { Invoke-WsmRun }
     'reload'     { Invoke-WsmSignal -Signal 'USR1' -Label 'Hot Reload' }
