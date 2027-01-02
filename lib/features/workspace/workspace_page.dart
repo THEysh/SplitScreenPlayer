@@ -14,7 +14,6 @@ import '../../providers/layout_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/slot_providers.dart';
 import '../downloads/downloads_sheet.dart';
-import '../iptv/iptv_sheet.dart';
 import '../settings/settings_page.dart';
 import 'clipboard_quick_add_banner.dart';
 import 'grid_designer_page.dart';
@@ -295,7 +294,6 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
                               onExitFullscreen: layoutNotifier.exitFullscreen,
                               onCheckClipboard: () =>
                                   _checkClipboardForVideoUrl(force: true),
-                              onOpenIptv: () => showIptvSheet(context: context),
                               onOpenDownloads: () =>
                                   showDownloadsSheet(context: context),
                               activeDownloadCount: activeDownloadCount,

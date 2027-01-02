@@ -258,7 +258,7 @@ class SupportedSourcesCard extends ConsumerWidget {
       child: Text(
         health.hasAnyResult
             ? '点击任意已检测项可查看动态测试目标与排查建议；探测结果仅保留在当前会话'
-            : '共 17 项 · 平台 11 · 引擎 2 · 基础播放 4；点击右上角「一键检测全部」实时验证',
+            : '共 16 项 · 平台 11 · 引擎 2 · 基础播放 3；点击右上角「一键检测全部」实时验证',
         style: const TextStyle(fontSize: 11, color: Colors.white38),
       ),
     );
@@ -267,7 +267,6 @@ class SupportedSourcesCard extends ConsumerWidget {
   static const List<(IconData, String, String)> _basicSpecs = [
     (Icons.link_rounded, '直链视频', 'mp4 / m3u8 / webm 等 HTTP(S) 直链'),
     (Icons.folder_open_rounded, '本地视频', '系统文件选择器（Android / iOS / Windows）'),
-    (Icons.playlist_play_rounded, 'IPTV / M3U 订阅', '在线订阅、分组筛选、搜索、多选播放'),
     (Icons.content_paste_rounded, '剪贴板识别', '复制视频链接后自动提示加入分屏'),
   ];
 

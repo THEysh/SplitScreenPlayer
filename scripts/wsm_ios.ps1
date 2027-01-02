@@ -184,6 +184,8 @@ fi
         Write-Host '[WSM] 检测到依赖变更，执行 flutter pub get...' -ForegroundColor Cyan
         Invoke-WsmZsh -Script "cd '$RemoteProject' && flutter pub get" | ForEach-Object { Write-Host $_ }
     }
+    # 防止 Windows project.pbxproj 中的 SPM 残留引用导致 Xcode 26 在 Resolve Package Graph 卡死
+    Invoke-WsmZsh -Script "if [ -f ~/fix-spm.py ]; then python3 ~/fix-spm.py >/dev/null 2>&1 || true; fi" | Out-Null
 }
 
 function Resolve-SimulatorId {

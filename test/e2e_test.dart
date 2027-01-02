@@ -9,7 +9,6 @@ import 'package:split_screen_player/app.dart';
 import 'package:split_screen_player/core/models/app_settings.dart';
 import 'package:split_screen_player/core/models/media_item.dart';
 import 'package:split_screen_player/core/models/video_quality.dart';
-import 'package:split_screen_player/core/services/m3u_parser.dart';
 import 'package:split_screen_player/core/services/resolvers/bilibili_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/cobalt_api_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/video_source_resolver.dart';
@@ -18,11 +17,9 @@ import 'package:split_screen_player/core/services/web_video_resolver.dart';
 import 'package:split_screen_player/core/utils/video_url_detector.dart';
 import 'package:split_screen_player/features/settings/video_quality_tile.dart';
 import 'package:split_screen_player/providers/download_provider.dart';
-import 'package:split_screen_player/providers/iptv_provider.dart';
-import 'package:split_screen_player/providers/layout_provider.dart';
 import 'package:split_screen_player/providers/settings_provider.dart';
 
-/// 本地真实 HTTP 测试桩：模拟在线 M3U 订阅源、Cobalt v11 API 网关、无后缀局域网直播流与异常端点
+/// 本地真实 HTTP 测试桩：模拟 Cobalt v11 API 网关、无后缀局域网直播流与异常端点
 class _LocalE2eHttpServer {
   late final HttpServer _server;
   String? lastAuthHeader;
@@ -39,39 +36,6 @@ class _LocalE2eHttpServer {
 
   Future<void> _handle(HttpRequest req) async {
     final path = req.uri.path;
-
-    if (path == '/iptv.m3u') {
-      req.response
-        ..statusCode = HttpStatus.ok
-        ..headers.contentType = ContentType.text
-        ..write('''
-#EXTM3U
-#EXTINF:-1 group-title="体育",CCTV-5 体育
-http://127.0.0.1:${_server.port}/live/cctv5.m3u8
-#EXTINF:-1 group-title="新闻",CCTV-13 新闻
-http://127.0.0.1:${_server.port}/live/cctv13
-#EXTINF:-1 group-title="纪录片",探索频道
-http://127.0.0.1:${_server.port}/live/discovery.m3u8
-''');
-      await req.response.close();
-      return;
-    }
-
-    if (path == '/empty.m3u') {
-      req.response
-        ..statusCode = HttpStatus.ok
-        ..write('#EXTM3U\n# 没有任何频道\n');
-      await req.response.close();
-      return;
-    }
-
-    if (path == '/broken.m3u') {
-      req.response
-        ..statusCode = HttpStatus.internalServerError
-        ..write('Internal Server Error');
-      await req.response.close();
-      return;
-    }
 
     if (path == '/cobalt/' && req.method == 'GET') {
       lastAuthHeader = req.headers.value('authorization');
@@ -168,80 +132,6 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
-  });
-
-  group('E2E-1: IPTV / M3U 完整闭环（在线订阅、本地文件、异常路径与持久化）', () {
-    test('在线 M3U 拉取 -> 解析分组 -> 持久化 -> 刷新 -> 删除全流程', () async {
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-
-      final notifier = container.read(iptvProvider.notifier);
-      await notifier.addSource(
-        uri: '${server.baseUrl}/iptv.m3u',
-        isLocalFile: false,
-        name: '测试直播源',
-      );
-
-      final state1 = container.read(iptvProvider);
-      expect(state1.errorMessage, isNull);
-      expect(state1.sources.length, 1);
-      expect(state1.channels.length, 3);
-      expect(state1.channels.map((c) => c.group).toSet(), {'体育', '新闻', '纪录片'});
-
-      // 验证刷新
-      await notifier.refreshSelectedSource();
-      expect(container.read(iptvProvider).channels.length, 3);
-
-      // 验证异常：空 M3U
-      await notifier.addSource(
-        uri: '${server.baseUrl}/empty.m3u',
-        isLocalFile: false,
-      );
-      expect(
-        container.read(iptvProvider).errorMessage,
-        contains('未在该 M3U'),
-      );
-
-      // 验证异常：HTTP 500
-      await notifier.addSource(
-        uri: '${server.baseUrl}/broken.m3u',
-        isLocalFile: false,
-      );
-      expect(
-        container.read(iptvProvider).errorMessage,
-        contains('导入频道源失败'),
-      );
-
-      // 验证删除源后清空状态
-      final sourceId = container.read(iptvProvider).sources.first.id;
-      await notifier.deleteSource(sourceId);
-      expect(container.read(iptvProvider).sources, isEmpty);
-      expect(container.read(iptvProvider).channels, isEmpty);
-    });
-
-    test('本地 TXT/M3U 文件真实落盘读取与解析闭环', () async {
-      final tempDir = await Directory.systemTemp.createTemp('ssp_iptv_e2e_');
-      addTearDown(() => tempDir.delete(recursive: true));
-
-      final txtFile = File('${tempDir.path}${Platform.pathSeparator}home.txt');
-      await txtFile.writeAsString('''
-体育,#genre#
-CCTV-5,http://192.168.1.10/cctv5.m3u8
-CCTV-5+,http://192.168.1.10/live/cctv5p
-新闻,#genre#
-凤凰卫视,rtsp://192.168.1.10/live/phoenix
-''');
-
-      final channels = await M3uParser.loadFromUri(
-        txtFile.path,
-        isLocalFile: true,
-      );
-      expect(channels.length, 3);
-      expect(channels[0].group, '体育');
-      expect(channels[1].url, 'http://192.168.1.10/live/cctv5p');
-      expect(channels[2].group, '新闻');
-      expect(channels[2].url, 'rtsp://192.168.1.10/live/phoenix');
-    });
   });
 
   group('E2E-2: Cobalt 远程网关 + 降级链 + 局域网直链防误拦', () {
@@ -391,30 +281,7 @@ CCTV-5+,http://192.168.1.10/live/cctv5p
     });
   });
 
-  group('E2E-4: UI 交互闭环（选源弹窗跳 IPTV、设置页配置 Cobalt 持久化）', () {
-    testWidgets('从选源弹窗点击 IPTV / M3U 频道可无异常跳转打开 IPTV 面板', (tester) async {
-      tester.view.physicalSize = const Size(1280, 760);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
-
-      await tester.pumpWidget(const ProviderScope(child: SplitScreenPlayerApp()));
-      await tester.pumpAndSettle();
-
-      // 点击窗口 1 的「网络 URL / 收藏」打开选源弹窗
-      await tester.tap(find.text('网络 URL / 收藏').first);
-      await tester.pumpAndSettle(const Duration(milliseconds: 400));
-      expect(find.text('选择本地视频文件'), findsOneWidget);
-      expect(find.text('IPTV / M3U 频道'), findsOneWidget);
-
-      // 点击「IPTV / M3U 频道」按钮应关闭弹窗并弹出 IPTV 面板，不抛 context 异常
-      await tester.tap(find.text('IPTV / M3U 频道'));
-      await tester.pumpAndSettle();
-      expect(find.text('IPTV / M3U 频道 (0)'), findsOneWidget);
-    });
-
+  group('E2E-4: UI 交互闭环（设置页配置 Cobalt 持久化）', () {
     testWidgets('设置页配置 Cobalt 远程地址并持久化，且响应更新 webVideoResolverProvider', (
       tester,
     ) async {
@@ -470,64 +337,6 @@ CCTV-5+,http://192.168.1.10/live/cctv5p
             .canResolve('https://www.tiktok.com/@u/video/1'),
         isTrue,
       );
-    });
-
-    testWidgets('IPTV 面板内在线订阅、分组筛选、搜索、多选状态交互闭环', (tester) async {
-      tester.view.physicalSize = const Size(1280, 760);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
-
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: const SplitScreenPlayerApp(),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      // 切到 3 窗布局验证多选提示窗数同步
-      await tester.tap(find.text('3窗等分'));
-      await tester.pumpAndSettle();
-      expect(container.read(layoutProvider).visibleSlotIds.length, 3);
-
-      await tester.tap(find.byTooltip('IPTV / M3U 频道'));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('在线订阅'));
-      await tester.pumpAndSettle();
-
-      final dialogFields = find.byType(TextField);
-      await tester.enterText(dialogFields.first, '${server.baseUrl}/iptv.m3u');
-      await tester.enterText(dialogFields.last, '本地E2E源');
-      await tester.tap(find.text('导入'));
-      await tester.pump();
-      await _pumpRealNetwork(tester);
-
-      expect(find.text('IPTV / M3U 频道 (3)'), findsOneWidget);
-      expect(find.text('CCTV-5 体育'), findsOneWidget);
-      expect(find.text('CCTV-13 新闻'), findsOneWidget);
-
-      // 分组筛选
-      await tester.tap(find.text('体育'));
-      await tester.pumpAndSettle();
-      expect(find.text('CCTV-5 体育'), findsOneWidget);
-      expect(find.text('CCTV-13 新闻'), findsNothing);
-
-      // 切回全部并勾选 2 路验证底部一键填窗栏出现
-      await tester.tap(find.text('全部'));
-      await tester.pumpAndSettle();
-      final checkboxes = find.byType(Checkbox);
-      await tester.tap(checkboxes.at(0));
-      await tester.tap(checkboxes.at(1));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('已勾选 2 个频道（当前布局共 3 个窗口）'), findsOneWidget);
-      expect(find.text('一键填窗播放'), findsOneWidget);
     });
   });
 

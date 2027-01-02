@@ -6,7 +6,6 @@ import 'package:split_screen_player/app.dart';
 import 'package:split_screen_player/core/models/app_settings.dart';
 import 'package:split_screen_player/core/models/download_task.dart';
 import 'package:split_screen_player/core/models/grid_cell_spec.dart';
-import 'package:split_screen_player/core/models/iptv_channel.dart';
 import 'package:split_screen_player/core/models/layout_state.dart';
 import 'package:split_screen_player/core/models/media_item.dart';
 import 'package:split_screen_player/core/models/slot_state.dart';
@@ -14,7 +13,6 @@ import 'package:split_screen_player/core/models/video_quality.dart';
 import 'package:split_screen_player/core/services/download_service.dart';
 import 'package:split_screen_player/core/services/cookie_store.dart';
 import 'package:split_screen_player/core/services/cookie_transfer.dart';
-import 'package:split_screen_player/core/services/m3u_parser.dart';
 import 'package:split_screen_player/core/services/platform_actions_service.dart';
 import 'package:split_screen_player/core/services/resolvers/bilibili_resolver.dart';
 import 'package:split_screen_player/core/services/resolvers/bilibili_live_resolver.dart';
@@ -355,61 +353,6 @@ void main() {
       );
       expect(cobaltPicker.url, 'https://a/clip.mp4');
     });
-  });
-
-  group('M3uParser', () {
-    test('parses standard #EXTM3U with group, logo, and VLC headers', () {
-      const sample = '''
-#EXTM3U
-#EXTINF:-1 tvg-logo="https://img/1.png" group-title="体育赛事",CCTV-5 体育
-#EXTVLCOPT:http-user-agent=CustomUA/1.0
-#EXTVLCOPT:http-referrer=https://tv.example/
-http://stream.example/cctv5.m3u8
-#EXTINF:-1 group-title="新闻",BBC World
-https://stream.example/bbc.m3u8
-''';
-      final channels = M3uParser.parse(sample);
-      expect(channels.length, 2);
-      expect(channels[0].name, 'CCTV-5 体育');
-      expect(channels[0].group, '体育赛事');
-      expect(channels[0].logoUrl, 'https://img/1.png');
-      expect(channels[0].httpHeaders['User-Agent'], 'CustomUA/1.0');
-      expect(channels[0].httpHeaders['Referer'], 'https://tv.example/');
-      expect(channels[1].name, 'BBC World');
-      expect(channels[1].group, '新闻');
-    });
-
-    test('parses Chinese TXT genre playlist format', () {
-      const sample = '''
-央视频道,#genre#
-CCTV-1,http://192.168.1.2/cctv1.m3u8
-卫视频道,#genre#
-湖南卫视,rtmp://192.168.1.2/live/hunan
-''';
-      final channels = M3uParser.parse(sample);
-      expect(channels.length, 2);
-      expect(channels[0].group, '央视频道');
-      expect(channels[0].name, 'CCTV-1');
-      expect(channels[1].group, '卫视频道');
-      expect(channels[1].url, 'rtmp://192.168.1.2/live/hunan');
-    });
-  });
-
-  testWidgets('IPTV sheet opens cleanly from top toolbar', (tester) async {
-    tester.view.physicalSize = const Size(1280, 760);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
-
-    await tester.pumpWidget(const ProviderScope(child: SplitScreenPlayerApp()));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byTooltip('IPTV / M3U 频道'));
-    await tester.pumpAndSettle();
-    expect(find.text('IPTV / M3U 频道 (0)'), findsOneWidget);
-    expect(find.text('导入本地 M3U / TXT'), findsOneWidget);
   });
 
   group('calculateEffectiveVolume', () {
@@ -1011,12 +954,11 @@ var flashvars_485493935 = {"video_title":"Test &amp; Title","mediaDefinitions":[
     expect(find.text('Pornhub'), findsOneWidget);
     expect(find.text('Cobalt 远程解析'), findsOneWidget);
     expect(find.text('yt-dlp（仅桌面端）'), findsOneWidget);
-    expect(find.text('IPTV / M3U 订阅'), findsOneWidget);
     expect(find.text('TikTok'), findsOneWidget);
     expect(find.text('抖音视频'), findsOneWidget);
     expect(find.text('抖音直播'), findsOneWidget);
     expect(find.text('斗鱼直播'), findsOneWidget);
-    expect(find.textContaining('共 17 项'), findsOneWidget);
+    expect(find.textContaining('共 16 项'), findsOneWidget);
   });
 
   group('StorageService', () {
@@ -1059,20 +1001,6 @@ var flashvars_485493935 = {"video_title":"Test &amp; Title","mediaDefinitions":[
       expect(loaded.cobaltApiKey, 'secret-key');
       expect(loaded.preferOpenSourceResolvers, isTrue);
       expect(loaded.favoriteSources, [fav]);
-
-      final iptvSource = IptvPlaylistSource(
-        id: 'src-1',
-        name: '家庭直播',
-        uri: 'http://192.168.1.178/iptv.m3u',
-        isLocalFile: false,
-        channelCount: 12,
-        updatedAt: DateTime(2026, 12, 28),
-      );
-      await storage.saveIptvSources([iptvSource]);
-      final loadedIptv = await storage.loadIptvSources();
-      expect(loadedIptv.length, 1);
-      expect(loadedIptv.first.name, '家庭直播');
-      expect(loadedIptv.first.channelCount, 12);
 
       await storage.saveSession(
         const SavedSessionSnapshot(

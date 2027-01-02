@@ -5,7 +5,6 @@ import '../../core/models/media_item.dart';
 import '../../core/utils/video_url_detector.dart';
 import '../../providers/clipboard_banner_provider.dart';
 import '../../providers/settings_provider.dart';
-import '../iptv/iptv_sheet.dart';
 
 /// 弹窗：为指定窗口选择本地视频、系统相册视频、收藏源或网络 URL
 Future<MediaItem?> showMediaSourceDialog({
@@ -160,29 +159,10 @@ class _MediaSourceDialogState extends ConsumerState<_MediaSourceDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: [
-                  FilledButton.icon(
-                    onPressed: _isPicking ? null : _pickLocalFile,
-                    icon: const Icon(Icons.folder_open_rounded),
-                    label: const Text('选择本地视频文件'),
-                  ),
-                  if (!widget.appendMode)
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        final parentContext = Navigator.of(context).context;
-                        Navigator.of(context).pop();
-                        showIptvSheet(
-                          context: parentContext,
-                          targetSlotId: widget.slotId,
-                        );
-                      },
-                      icon: const Icon(Icons.live_tv_rounded, size: 18),
-                      label: const Text('IPTV / M3U 频道'),
-                    ),
-                ],
+              FilledButton.icon(
+                onPressed: _isPicking ? null : _pickLocalFile,
+                icon: const Icon(Icons.folder_open_rounded),
+                label: const Text('选择本地视频文件'),
               ),
               if (favorites.isNotEmpty) ...[
                 const Padding(
