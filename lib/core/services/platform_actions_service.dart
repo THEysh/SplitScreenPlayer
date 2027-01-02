@@ -54,14 +54,18 @@ abstract final class PlatformActionsService {
     );
   }
 
-  static const MethodChannel _iosAudioChannel =
+  static const MethodChannel _mobileAudioChannel =
       MethodChannel('split_screen_player/audio');
 
-  /// iOS 切后台保持播放前：重新激活 AVAudioSession 并更新锁屏 NowPlaying 元数据
-  static Future<void> prepareIosBackgroundAudio({required String title}) async {
-    if (kIsWeb || !Platform.isIOS) return;
+  /// 移动端（iOS / Android）切后台保持播放前：
+  /// - iOS 激活独占 AVAudioSession + 写入锁屏 NowPlaying 元数据
+  /// - Android 启动 mediaPlayback 前台服务与常驻通知防杀后台
+  static Future<void> prepareMobileBackgroundAudio({
+    required String title,
+  }) async {
+    if (!isMobile) return;
     try {
-      await _iosAudioChannel.invokeMethod<bool>(
+      await _mobileAudioChannel.invokeMethod<bool>(
         'prepareBackgroundAudio',
         {'title': title},
       );
@@ -70,14 +74,31 @@ abstract final class PlatformActionsService {
     }
   }
 
-  /// iOS 回到前台后清理临时锁屏元数据
-  static Future<void> clearIosBackgroundAudio() async {
-    if (kIsWeb || !Platform.isIOS) return;
+  /// 移动端回到前台后停止后台通知 / 清理临时锁屏元数据
+  static Future<void> clearMobileBackgroundAudio() async {
+    if (!isMobile) return;
     try {
-      await _iosAudioChannel.invokeMethod<bool>('clearBackgroundAudio');
+      await _mobileAudioChannel.invokeMethod<bool>('clearBackgroundAudio');
     } catch (_) {
       // 测试环境或非原生容器忽略
     }
+  }
+
+  /// 监听 iOS 锁屏 / 控制中心播放暂停远程指令
+  static void setRemoteAudioCommandHandler(
+    Future<void> Function(String command)? handler,
+  ) {
+    if (kIsWeb || !Platform.isIOS) return;
+    _mobileAudioChannel.setMethodCallHandler(
+      handler == null
+          ? null
+          : (call) async {
+              if (call.method == 'onRemoteCommand' &&
+                  call.arguments is String) {
+                await handler(call.arguments as String);
+              }
+            },
+    );
   }
 
   /// 移动端切换屏幕方向锁定

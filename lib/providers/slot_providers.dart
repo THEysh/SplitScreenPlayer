@@ -80,7 +80,9 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
     ref.onDispose(() {
       _sessionSaveTimer?.cancel();
       _cancelAllSubscriptions();
+      PlatformActionsService.setRemoteAudioCommandHandler(null);
     });
+    PlatformActionsService.setRemoteAudioCommandHandler(_handleRemoteAudioCommand);
 
     // 音频策略切换时，立即重新计算并下发所有槽位音量
     ref.listen<AudioPolicy>(audioPolicyProvider, (_, _) {
@@ -360,8 +362,9 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
       await pauseAll();
       return;
     }
-    // iOS 切后台保持播放：停用视频轨渲染（vid=no）防止系统挂起 GPU 管线，仅保留音频解码并激活原生音频会话
-    if (!kIsWeb && Platform.isIOS) {
+    // 移动端（iOS / Android）切后台保持播放：
+    // 停用视频轨渲染（vid=no）防止 GPU/Surface 销毁挂起，并启动原生后台保活（iOS 音频会话 / Android 前台服务）
+    if (PlatformActionsService.isMobile) {
       String? activeTitle;
       final activeSlotId = ref.read(layoutProvider).activeSlotId;
       var newlyDisabled = false;
@@ -382,14 +385,14 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
         }
       }
       if (newlyDisabled) {
-        await PlatformActionsService.prepareIosBackgroundAudio(
+        await PlatformActionsService.prepareMobileBackgroundAudio(
           title: activeTitle ?? 'SplitScreenPlayer',
         );
       }
     }
   }
 
-  /// 响应 App 回到前台：恢复此前在 iOS 后台临时关闭的视频轨渲染
+  /// 响应 App 回到前台：恢复此前在移动端后台临时关闭的视频轨渲染并停止保活通知
   Future<void> handleAppResumed() async {
     if (_iosBgVideoDisabledSlots.isEmpty) return;
     final toRestore = _iosBgVideoDisabledSlots.toList(growable: false);
@@ -403,7 +406,28 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
         );
       }
     }
-    await PlatformActionsService.clearIosBackgroundAudio();
+    await PlatformActionsService.clearMobileBackgroundAudio();
+  }
+
+  Future<void> _handleRemoteAudioCommand(String command) async {
+    final activeSlotId = ref.read(layoutProvider).activeSlotId;
+    if (command == 'pause') {
+      await pauseAll();
+    } else if (command == 'play') {
+      final targets = _iosBgVideoDisabledSlots.isNotEmpty
+          ? _iosBgVideoDisabledSlots.toList(growable: false)
+          : [activeSlotId];
+      for (final id in targets) {
+        if (state[id].hasMedia) await play(id);
+      }
+    } else if (command == 'toggle') {
+      final anyPlaying = state.any((s) => s.isPlaying);
+      if (anyPlaying) {
+        await pauseAll();
+      } else if (state[activeSlotId].hasMedia) {
+        await play(activeSlotId);
+      }
+    }
   }
 
   Future<void> seek(int slotId, Duration position) async {

@@ -80,9 +80,9 @@ function Ensure-WsmReady {
         return
     }
 
-    Write-Host '[WSM] macOS VM 未就绪，正在唤醒...' -ForegroundColor Yellow
+    Write-Host '[WSM] macOS VM 未就绪，正在唤醒（冷启动约 40~60 秒）...' -ForegroundColor Yellow
     try {
-        Invoke-RestMethod -Method Post "$WsmApi/api/vm/start" -TimeoutSec 30 | Out-Null
+        Invoke-RestMethod -Method Post "$WsmApi/api/vm/start" -TimeoutSec 90 | Out-Null
     } catch {
         throw "无法唤醒 WSM VM（$WsmApi/api/vm/start）：$_。请确认 wsmd.exe 正在运行。"
     }

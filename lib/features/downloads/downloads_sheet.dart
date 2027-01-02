@@ -47,21 +47,14 @@ class _DownloadsSheet extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(16, 12, 8, 6),
               child: Row(
                 children: [
-                  const Icon(
-                    Icons.download_for_offline_outlined,
-                    size: 20,
-                    color: Color(0xFF3B82F6),
-                  ),
+                  const Icon(Icons.download_for_offline_outlined, size: 20, color: Color(0xFF3B82F6)),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       '下载管理 (${tasks.length})',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                     ),
                   ),
                   if (tasks.any((t) => !t.status.isActive))
@@ -86,21 +79,14 @@ class _DownloadsSheet extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Row(
                 children: [
-                  const Icon(
-                    Icons.folder_outlined,
-                    size: 14,
-                    color: Colors.white54,
-                  ),
+                  const Icon(Icons.folder_outlined, size: 14, color: Colors.white54),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       '保存目录：$saveDir',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Colors.white54,
-                      ),
+                      style: const TextStyle(fontSize: 11, color: Colors.white54),
                     ),
                   ),
                 ],
@@ -127,6 +113,7 @@ class _DownloadsSheet extends ConsumerWidget {
                         return _DownloadTaskTile(
                           task: task,
                           onCancel: () => notifier.cancelDownload(task.id),
+                          onRetry: () => notifier.retryDownload(task.id),
                           onRemove: () => notifier.removeTask(task.id),
                           onRevealInFolder: (PlatformActionsService.isDesktop &&
                                   task.savePath != null)
@@ -165,6 +152,7 @@ class _DownloadTaskTile extends StatelessWidget {
   const _DownloadTaskTile({
     required this.task,
     required this.onCancel,
+    required this.onRetry,
     required this.onRemove,
     this.onRevealInFolder,
     this.onPlayLocal,
@@ -172,6 +160,7 @@ class _DownloadTaskTile extends StatelessWidget {
 
   final DownloadTask task;
   final VoidCallback onCancel;
+  final VoidCallback onRetry;
   final VoidCallback onRemove;
   final VoidCallback? onRevealInFolder;
   final VoidCallback? onPlayLocal;
@@ -225,15 +214,10 @@ class _DownloadTaskTile extends StatelessWidget {
               else ...[
                 if (task.status == DownloadStatus.completed &&
                     onPlayLocal != null)
-                  FilledButton.tonalIcon(
-                    style: FilledButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      textStyle: const TextStyle(fontSize: 11),
-                    ),
-                    onPressed: onPlayLocal,
-                    icon: const Icon(Icons.play_arrow_rounded, size: 15),
-                    label: const Text('播放'),
+                  _compactActionBtn(
+                    onPressed: onPlayLocal!,
+                    icon: Icons.play_arrow_rounded,
+                    label: '播放',
                   ),
                 if (task.status == DownloadStatus.completed &&
                     onRevealInFolder != null)
@@ -242,20 +226,21 @@ class _DownloadTaskTile extends StatelessWidget {
                     iconSize: 18,
                     visualDensity: VisualDensity.compact,
                     onPressed: onRevealInFolder,
-                    icon: const Icon(
-                      Icons.folder_open_rounded,
-                      color: Colors.white70,
-                    ),
+                    icon: const Icon(Icons.folder_open_rounded, color: Colors.white70),
+                  ),
+                if (task.status == DownloadStatus.failed ||
+                    task.status == DownloadStatus.cancelled)
+                  _compactActionBtn(
+                    onPressed: onRetry,
+                    icon: Icons.refresh_rounded,
+                    label: task.partFilePath != null ? '续传' : '重试',
                   ),
                 IconButton(
                   tooltip: '移除记录',
                   iconSize: 18,
                   visualDensity: VisualDensity.compact,
                   onPressed: onRemove,
-                  icon: const Icon(
-                    Icons.delete_outline_rounded,
-                    color: Colors.white54,
-                  ),
+                  icon: const Icon(Icons.delete_outline_rounded, color: Colors.white54),
                 ),
               ],
             ],
@@ -294,4 +279,20 @@ class _DownloadTaskTile extends StatelessWidget {
       ),
     );
   }
+
+  Widget _compactActionBtn({
+    required VoidCallback onPressed,
+    required IconData icon,
+    required String label,
+  }) =>
+      FilledButton.tonalIcon(
+        style: FilledButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          textStyle: const TextStyle(fontSize: 11),
+        ),
+        onPressed: onPressed,
+        icon: Icon(icon, size: 15),
+        label: Text(label),
+      );
 }

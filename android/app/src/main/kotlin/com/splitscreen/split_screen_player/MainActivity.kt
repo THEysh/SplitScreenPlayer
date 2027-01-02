@@ -59,5 +59,22 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "split_screen_player/audio"
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "prepareBackgroundAudio" -> {
+                    val title = call.argument<String>("title") ?: "SplitScreenPlayer"
+                    BackgroundAudioService.start(this, title)
+                    result.success(true)
+                }
+                "clearBackgroundAudio" -> {
+                    BackgroundAudioService.stop(this)
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 }

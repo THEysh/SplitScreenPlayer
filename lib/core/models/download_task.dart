@@ -26,9 +26,11 @@ class DownloadTask {
     required this.sourceUrl,
     required this.createdAt,
     this.savePath,
+    this.partFilePath,
     this.receivedBytes = 0,
     this.totalBytes = -1,
     this.status = DownloadStatus.resolving,
+    this.statusHint,
     this.errorMessage,
   });
 
@@ -37,9 +39,15 @@ class DownloadTask {
   final String sourceUrl;
   final DateTime createdAt;
   final String? savePath;
+
+  /// 未完成的 .part 临时文件路径（失败时保留，供手动重试无缝断点续传）
+  final String? partFilePath;
   final int receivedBytes;
   final int totalBytes;
   final DownloadStatus status;
+
+  /// 活动态辅助提示（如「连接中断，正在自动重连续传（1/3）...」）
+  final String? statusHint;
   final String? errorMessage;
 
   double? get progress {
@@ -50,20 +58,25 @@ class DownloadTask {
 
   String get formattedProgress {
     final received = formatBytes(receivedBytes);
-    if (totalBytes > 0) {
-      final percent = ((receivedBytes / totalBytes) * 100).clamp(0, 100).round();
-      return '$received / ${formatBytes(totalBytes)} ($percent%)';
+    final base = totalBytes > 0
+        ? '$received / ${formatBytes(totalBytes)} (${((receivedBytes / totalBytes) * 100).clamp(0, 100).round()}%)'
+        : (receivedBytes > 0 ? received : status.label);
+    if (statusHint != null && statusHint!.isNotEmpty) {
+      return '$base · $statusHint';
     }
-    if (receivedBytes > 0) return received;
-    return status.label;
+    return base;
   }
 
   DownloadTask copyWith({
     String? title,
     String? savePath,
+    String? partFilePath,
+    bool clearPartFile = false,
     int? receivedBytes,
     int? totalBytes,
     DownloadStatus? status,
+    String? statusHint,
+    bool clearStatusHint = false,
     String? errorMessage,
     bool clearError = false,
   }) {
@@ -73,9 +86,12 @@ class DownloadTask {
       sourceUrl: sourceUrl,
       createdAt: createdAt,
       savePath: savePath ?? this.savePath,
+      partFilePath:
+          clearPartFile ? null : (partFilePath ?? this.partFilePath),
       receivedBytes: receivedBytes ?? this.receivedBytes,
       totalBytes: totalBytes ?? this.totalBytes,
       status: status ?? this.status,
+      statusHint: clearStatusHint ? null : (statusHint ?? this.statusHint),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
   }

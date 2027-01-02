@@ -5,6 +5,9 @@ import UIKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  private var audioChannel: FlutterMethodChannel?
+  private var remoteCommandsRegistered = false
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -47,6 +50,8 @@ import UIKit
       name: "split_screen_player/audio",
       binaryMessenger: messenger
     )
+    audioChannel = channel
+    registerRemoteCommandsIfNeeded()
     channel.setMethodCallHandler { [weak self] call, result in
       switch call.method {
       case "prepareBackgroundAudio":
@@ -64,6 +69,28 @@ import UIKit
       default:
         result(FlutterMethodNotImplemented)
       }
+    }
+  }
+
+  /// 绑定 iOS 锁屏 / 控制中心播放暂停按钮回调至 Flutter
+  private func registerRemoteCommandsIfNeeded() {
+    guard !remoteCommandsRegistered else { return }
+    remoteCommandsRegistered = true
+    let center = MPRemoteCommandCenter.shared()
+    center.playCommand.isEnabled = true
+    center.pauseCommand.isEnabled = true
+    center.togglePlayPauseCommand.isEnabled = true
+    center.playCommand.addTarget { [weak self] _ in
+      self?.audioChannel?.invokeMethod("onRemoteCommand", arguments: "play")
+      return .success
+    }
+    center.pauseCommand.addTarget { [weak self] _ in
+      self?.audioChannel?.invokeMethod("onRemoteCommand", arguments: "pause")
+      return .success
+    }
+    center.togglePlayPauseCommand.addTarget { [weak self] _ in
+      self?.audioChannel?.invokeMethod("onRemoteCommand", arguments: "toggle")
+      return .success
     }
   }
 

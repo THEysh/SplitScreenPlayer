@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,6 +7,7 @@ import 'package:split_screen_player/core/models/slot_state.dart';
 import 'package:split_screen_player/core/models/video_quality.dart';
 import 'package:split_screen_player/features/controls/pane_gesture_feedback.dart';
 import 'package:split_screen_player/providers/clipboard_banner_provider.dart';
+import 'package:split_screen_player/core/services/download_service.dart';
 import 'package:split_screen_player/core/services/platform_actions_service.dart';
 import 'package:split_screen_player/core/services/resolvers/bilibili_dash_parser.dart';
 import 'package:split_screen_player/core/services/resolvers/cobalt_api_resolver.dart';
@@ -545,6 +548,114 @@ void main() {
         ),
         isFalse,
       );
+    });
+  });
+
+  group('DownloadService resume & retry', () {
+    setUp(() {
+      HttpOverrides.global = null;
+    });
+
+    test('auto-retries with Range 206 resume after mid-stream disconnect', () async {
+      final payload = List<int>.generate(8192, (i) => i % 251);
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      var reqCount = 0;
+      String? secondRangeHeader;
+      server.listen((req) async {
+        reqCount += 1;
+        if (reqCount == 1) {
+          // 模拟下载到一半连接异常中断（先写响应头 + 前 4096B，不足 contentLength=8192B 后直接断开 TCP）
+          final socket = await req.response.detachSocket(writeHeaders: false);
+          socket.write(
+            'HTTP/1.1 200 OK\r\n'
+            'Content-Type: video/mp4\r\n'
+            'Content-Length: ${payload.length}\r\n'
+            'Connection: close\r\n\r\n',
+          );
+          socket.add(payload.sublist(0, 4096));
+          await socket.flush();
+          await Future<void>.delayed(const Duration(milliseconds: 30));
+          socket.destroy();
+          return;
+        }
+        secondRangeHeader = req.headers.value(HttpHeaders.rangeHeader);
+        final start = secondRangeHeader == 'bytes=4096-' ? 4096 : 0;
+        req.response.statusCode =
+            start > 0 ? HttpStatus.partialContent : HttpStatus.ok;
+        req.response.headers.set(
+          HttpHeaders.contentRangeHeader,
+          'bytes $start-${payload.length - 1}/${payload.length}',
+        );
+        req.response.headers.contentLength = payload.length - start;
+        req.response.add(payload.sublist(start));
+        await req.response.close();
+      });
+
+      final tempDir = await Directory.systemTemp.createTemp('ssp_dl_retry_');
+      try {
+        var retryCalls = 0;
+        final savedPath = await DownloadService().downloadToFile(
+          url: 'http://127.0.0.1:${server.port}/clip.mp4',
+          preferredTitle: 'resume_test',
+          customDirectory: tempDir.path,
+          followSystemProxy: false,
+          maxAutoRetries: 2,
+          baseRetryDelay: const Duration(milliseconds: 20),
+          cancelToken: DownloadCancelToken(),
+          onRetry: (_, _, _) => retryCalls += 1,
+          onProgress: (_, _) {},
+        );
+        expect(reqCount, 2);
+        expect(retryCalls, 1);
+        expect(secondRangeHeader, 'bytes=4096-');
+        expect(File(savedPath).readAsBytesSync(), payload);
+      } finally {
+        await server.close(force: true);
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      }
+    });
+
+    test('refreshes expired 403 URL via onRefreshSource and completes download', () async {
+      final payload = List<int>.generate(2048, (i) => (i * 7) % 256);
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((req) async {
+        if (req.uri.path == '/expired.mp4') {
+          req.response.statusCode = HttpStatus.forbidden;
+          await req.response.close();
+          return;
+        }
+        req.response.statusCode = HttpStatus.ok;
+        req.response.headers.contentLength = payload.length;
+        req.response.add(payload);
+        await req.response.close();
+      });
+
+      final tempDir = await Directory.systemTemp.createTemp('ssp_dl_403_');
+      try {
+        var refreshed = false;
+        final savedPath = await DownloadService().downloadToFile(
+          url: 'http://127.0.0.1:${server.port}/expired.mp4',
+          preferredTitle: 'refresh_test',
+          customDirectory: tempDir.path,
+          followSystemProxy: false,
+          maxAutoRetries: 1,
+          baseRetryDelay: const Duration(milliseconds: 10),
+          onRefreshSource: () async {
+            refreshed = true;
+            return (
+              url: 'http://127.0.0.1:${server.port}/fresh.mp4',
+              httpHeaders: const <String, String>{},
+            );
+          },
+          cancelToken: DownloadCancelToken(),
+          onProgress: (_, _) {},
+        );
+        expect(refreshed, isTrue);
+        expect(File(savedPath).readAsBytesSync(), payload);
+      } finally {
+        await server.close(force: true);
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      }
     });
   });
 }

@@ -51,15 +51,58 @@ class DownloadsNotifier extends Notifier<List<DownloadTask>> {
     );
 
     state = List<DownloadTask>.unmodifiable([initialTask, ...state]);
+    await _executeTask(
+      taskId: taskId,
+      sourceUrl: trimmed,
+      fallbackTitle: initialTitle,
+      initialHeaders: httpHeaders,
+      cancelToken: cancelToken,
+    );
+  }
 
+  /// 对失败或已取消的任务原地发起重试（若本地保留有 .part 文件则自动断点续传）
+  Future<void> retryDownload(String taskId) async {
+    final idx = state.indexWhere((t) => t.id == taskId);
+    if (idx == -1) return;
+    final existing = state[idx];
+    if (existing.status.isActive) return;
+
+    final cancelToken = DownloadCancelToken();
+    _cancelTokens[taskId] = cancelToken;
+    _updateTask(
+      taskId,
+      (t) => t.copyWith(
+        status: DownloadStatus.resolving,
+        clearError: true,
+        clearStatusHint: true,
+      ),
+    );
+    await _executeTask(
+      taskId: taskId,
+      sourceUrl: existing.sourceUrl,
+      fallbackTitle: existing.title,
+      initialHeaders: const {},
+      resumePartPath: existing.partFilePath,
+      cancelToken: cancelToken,
+    );
+  }
+
+  Future<void> _executeTask({
+    required String taskId,
+    required String sourceUrl,
+    required String fallbackTitle,
+    required Map<String, String> initialHeaders,
+    String? resumePartPath,
+    required DownloadCancelToken cancelToken,
+  }) async {
     try {
-      var downloadUrl = trimmed;
-      var headers = httpHeaders;
-      var resolvedTitle = initialTitle;
+      var downloadUrl = sourceUrl;
+      var headers = initialHeaders;
+      var resolvedTitle = fallbackTitle;
 
       final resolver = ref.read(webVideoResolverProvider);
-      if (resolver.canResolve(trimmed)) {
-        final resolved = await resolver.resolve(trimmed);
+      if (resolver.canResolve(sourceUrl)) {
+        final resolved = await resolver.resolve(sourceUrl);
         if (cancelToken.isCancelled) {
           _markCancelled(taskId);
           return;
@@ -80,15 +123,36 @@ class DownloadsNotifier extends Notifier<List<DownloadTask>> {
           title: resolvedTitle,
           status: DownloadStatus.downloading,
           clearError: true,
+          clearStatusHint: true,
         ),
       );
 
-      final customDir = ref.read(settingsProvider).downloadDirectory;
+      final settings = ref.read(settingsProvider);
       final savedPath = await ref.read(downloadServiceProvider).downloadToFile(
             url: downloadUrl,
             preferredTitle: resolvedTitle,
-            customDirectory: customDir,
+            customDirectory: settings.downloadDirectory,
             httpHeaders: headers,
+            proxy: settings.networkProxy,
+            followSystemProxy: settings.followSystemProxy,
+            resumePartPath: resumePartPath,
+            onPartFileAllocated: (partPath) {
+              _updateTask(taskId, (t) => t.copyWith(partFilePath: partPath));
+            },
+            onRefreshSource: resolver.canResolve(sourceUrl)
+                ? () async {
+                    final fresh = await resolver.resolve(sourceUrl);
+                    return (url: fresh.url, httpHeaders: fresh.httpHeaders);
+                  }
+                : null,
+            onRetry: (attempt, maxAttempts, reason) {
+              _updateTask(
+                taskId,
+                (t) => t.copyWith(
+                  statusHint: '$reason（$attempt/$maxAttempts）...',
+                ),
+              );
+            },
             cancelToken: cancelToken,
             onProgress: (received, total) {
               _updateTask(
@@ -96,6 +160,7 @@ class DownloadsNotifier extends Notifier<List<DownloadTask>> {
                 (t) => t.copyWith(
                   receivedBytes: received,
                   totalBytes: total,
+                  clearStatusHint: true,
                 ),
               );
             },
@@ -106,6 +171,9 @@ class DownloadsNotifier extends Notifier<List<DownloadTask>> {
         (t) => t.copyWith(
           savePath: savedPath,
           status: DownloadStatus.completed,
+          clearPartFile: true,
+          clearStatusHint: true,
+          clearError: true,
         ),
       );
     } catch (e) {
@@ -116,6 +184,7 @@ class DownloadsNotifier extends Notifier<List<DownloadTask>> {
           taskId,
           (t) => t.copyWith(
             status: DownloadStatus.failed,
+            clearStatusHint: true,
             errorMessage: e.toString(),
           ),
         );
@@ -126,11 +195,19 @@ class DownloadsNotifier extends Notifier<List<DownloadTask>> {
   }
 
   void cancelDownload(String taskId) {
+    final idx = state.indexWhere((t) => t.id == taskId);
+    if (idx != -1) {
+      DownloadService.deletePartFileIfExists(state[idx].partFilePath);
+    }
     _cancelTokens[taskId]?.cancel();
     _markCancelled(taskId);
   }
 
   void removeTask(String taskId) {
+    final idx = state.indexWhere((t) => t.id == taskId);
+    if (idx != -1) {
+      DownloadService.deletePartFileIfExists(state[idx].partFilePath);
+    }
     _cancelTokens[taskId]?.cancel();
     _cancelTokens.remove(taskId);
     state = List<DownloadTask>.unmodifiable(
@@ -139,6 +216,11 @@ class DownloadsNotifier extends Notifier<List<DownloadTask>> {
   }
 
   void clearFinished() {
+    for (final t in state) {
+      if (!t.status.isActive) {
+        DownloadService.deletePartFileIfExists(t.partFilePath);
+      }
+    }
     state = List<DownloadTask>.unmodifiable(
       state.where((t) => t.status.isActive),
     );
@@ -147,7 +229,11 @@ class DownloadsNotifier extends Notifier<List<DownloadTask>> {
   void _markCancelled(String taskId) {
     _updateTask(
       taskId,
-      (t) => t.copyWith(status: DownloadStatus.cancelled),
+      (t) => t.copyWith(
+        status: DownloadStatus.cancelled,
+        clearPartFile: true,
+        clearStatusHint: true,
+      ),
     );
   }
 
