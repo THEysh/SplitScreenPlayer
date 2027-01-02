@@ -102,18 +102,17 @@ class LayoutState {
   final int gridColumns;
   final List<GridCellSpec> gridCells;
 
+  /// 当前布局本身包含的槽位列表（忽略临时单窗全屏）
+  List<int> get layoutSlotIds => switch (layoutType) {
+        SplitLayoutType.twoEqual => slotOrder.take(2).toList(growable: false),
+        SplitLayoutType.threeEqual => slotOrder.take(3).toList(growable: false),
+        SplitLayoutType.customGrid =>
+          gridCells.map((c) => c.slotId).toList(growable: false),
+      };
+
   /// 当前界面上可见的槽位 ID 列表
-  List<int> get visibleSlotIds {
-    if (fullscreenSlotId != null) {
-      return [fullscreenSlotId!];
-    }
-    return switch (layoutType) {
-      SplitLayoutType.twoEqual => slotOrder.take(2).toList(growable: false),
-      SplitLayoutType.threeEqual => slotOrder.take(3).toList(growable: false),
-      SplitLayoutType.customGrid =>
-        gridCells.map((c) => c.slotId).toList(growable: false),
-    };
-  }
+  List<int> get visibleSlotIds =>
+      fullscreenSlotId != null ? [fullscreenSlotId!] : layoutSlotIds;
 
   LayoutState copyWith({
     SplitLayoutType? layoutType,

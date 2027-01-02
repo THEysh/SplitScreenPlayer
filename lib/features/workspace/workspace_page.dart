@@ -279,7 +279,16 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
                               key: const ValueKey('top_toolbar_visible'),
                               layout: layout,
                               audioPolicy: audioPolicy,
-                              onLayoutChanged: layoutNotifier.setLayoutType,
+                              onLayoutChanged: (type) {
+                                final occupied = {
+                                  for (final s in ref.read(slotsProvider))
+                                    if (s.hasMedia) s.slotId,
+                                };
+                                layoutNotifier.setLayoutType(
+                                  type,
+                                  occupiedSlotIds: occupied,
+                                );
+                              },
                               onOpenGridDesigner: () {
                                 Navigator.of(context).push(
                                   MaterialPageRoute<void>(

@@ -3,10 +3,13 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:split_screen_player/core/models/grid_cell_spec.dart';
+import 'package:split_screen_player/core/models/layout_state.dart';
 import 'package:split_screen_player/core/models/slot_state.dart';
 import 'package:split_screen_player/core/models/video_quality.dart';
 import 'package:split_screen_player/features/controls/pane_gesture_feedback.dart';
 import 'package:split_screen_player/providers/clipboard_banner_provider.dart';
+import 'package:split_screen_player/providers/layout_provider.dart';
 import 'package:split_screen_player/core/services/download_service.dart';
 import 'package:split_screen_player/core/services/platform_actions_service.dart';
 import 'package:split_screen_player/core/services/resolvers/bilibili_dash_parser.dart';
@@ -656,6 +659,142 @@ void main() {
         await server.close(force: true);
         if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
       }
+    });
+  });
+
+  group('Direct media URL bypass (Cobalt / yt-dlp anti-hijack)', () {
+    setUp(() {
+      HttpOverrides.global = null;
+    });
+
+    test('isDirectMediaUrl recognizes public /api/adult/stream & /stream paths', () {
+      expect(
+        ResolverHttpHelper.isDirectMediaUrl(
+          Uri.parse(
+            'https://finder.theysh.cn/api/adult/stream?rel=movies%2FADN-821.mp4&pt=abc&q=720p',
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        ResolverHttpHelper.isDirectMediaUrl(
+          Uri.parse('https://media.example.com/custom/stream?id=42'),
+        ),
+        isTrue,
+      );
+      expect(
+        ResolverHttpHelper.isDirectMediaUrl(
+          Uri.parse('https://www.youtube.com/watch?v=dQw4w9WgXcQ'),
+        ),
+        isFalse,
+      );
+      // 剪贴板识别同样应命中 /api/adult/stream 等无后缀直链
+      expect(
+        extractVideoUrlFromText(
+          '链接：https://finder.theysh.cn/api/adult/stream?rel=movies%2FADN-821.mp4&pt=abc&q=720p',
+        ),
+        'https://finder.theysh.cn/api/adult/stream?rel=movies%2FADN-821.mp4&pt=abc&q=720p',
+      );
+    });
+
+    test('WebVideoResolver bypasses fallback resolver when HEAD returns video/mp4', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((req) async {
+        req.response.statusCode = HttpStatus.ok;
+        req.response.headers.contentType = ContentType('video', 'mp4');
+        await req.response.close();
+      });
+      try {
+        final rawUrl = 'http://127.0.0.1:${server.port}/opaque-play-endpoint?id=99';
+        final chain = WebVideoResolver(
+          resolvers: const [],
+          fallbackResolvers: const [
+            _FakeResolver('Cobalt', 'https://should-not-be-called.invalid/x.mp4'),
+          ],
+        );
+        final resolved = await chain.resolve(rawUrl);
+        expect(resolved.url, rawUrl);
+        expect(resolved.resolverName, isNull);
+      } finally {
+        await server.close(force: true);
+      }
+    });
+  });
+
+  group('LayoutNotifier shrink compaction', () {
+    test('3-pane [empty, media, media] -> 2-pane keeps [1, 2] in visual order', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(layoutProvider.notifier);
+
+      notifier.setLayoutType(SplitLayoutType.threeEqual);
+      expect(container.read(layoutProvider).visibleSlotIds, [0, 1, 2]);
+
+      notifier.setLayoutType(
+        SplitLayoutType.twoEqual,
+        occupiedSlotIds: {1, 2},
+      );
+      expect(container.read(layoutProvider).visibleSlotIds, [1, 2]);
+      expect(container.read(layoutProvider).layoutSlotIds, [1, 2]);
+    });
+
+    test('preserves swapped visual order [2, 1, 0] -> 2-pane keeps [2, 1]', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(layoutProvider.notifier);
+
+      notifier.setLayoutType(SplitLayoutType.threeEqual);
+      notifier.swapSlots(0, 2);
+      expect(container.read(layoutProvider).visibleSlotIds, [2, 1, 0]);
+
+      notifier.setLayoutType(
+        SplitLayoutType.twoEqual,
+        occupiedSlotIds: {1, 2},
+      );
+      expect(container.read(layoutProvider).visibleSlotIds, [2, 1]);
+    });
+
+    test('3-pane all occupied -> 2-pane keeps first 2 and drops 3rd', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(layoutProvider.notifier);
+
+      notifier.setLayoutType(SplitLayoutType.threeEqual);
+      notifier.setLayoutType(
+        SplitLayoutType.twoEqual,
+        occupiedSlotIds: {0, 1, 2},
+      );
+      expect(container.read(layoutProvider).visibleSlotIds, [0, 1]);
+    });
+
+    test('4-pane customGrid -> 2-pane customGrid remaps cells to occupied [2, 3]', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(layoutProvider.notifier);
+
+      notifier.applyCustomGrid(
+        rows: 2,
+        columns: 2,
+        cells: GridCellSpec.uniform(rows: 2, columns: 2),
+      );
+      notifier.applyCustomGrid(
+        rows: 1,
+        columns: 2,
+        cells: GridCellSpec.uniform(rows: 1, columns: 2),
+        occupiedSlotIds: {2, 3},
+      );
+      expect(container.read(layoutProvider).visibleSlotIds, [2, 3]);
+    });
+
+    test('single-slot fullscreen keeps layoutSlotIds unchanged', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(layoutProvider.notifier);
+
+      notifier.setLayoutType(SplitLayoutType.threeEqual);
+      notifier.toggleFullscreen(1);
+      expect(container.read(layoutProvider).visibleSlotIds, [1]);
+      expect(container.read(layoutProvider).layoutSlotIds, [0, 1, 2]);
     });
   });
 }

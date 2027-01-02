@@ -217,6 +217,9 @@ class WebVideoResolver {
     Set<String> excludeResolvers = const {},
   }) async {
     final url = rawUrl.trim();
+    final hasBuiltinMatch = _resolvers.any(
+      (r) => !excludeResolvers.contains(r.name) && r.canResolve(url),
+    );
     final matched = [
       for (final resolver in _resolversForUrl(url))
         if (!excludeResolvers.contains(resolver.name) &&
@@ -224,6 +227,14 @@ class WebVideoResolver {
           resolver,
     ];
     if (matched.isEmpty) {
+      return ResolvedMedia(url: url, title: url);
+    }
+
+    // 仅通用兜底引擎命中且无专用内置解析器匹配时，先做轻量 HEAD 媒体类型嗅探：
+    // 若服务端直接返回 video/*、audio/*、HLS/DASH，则跳过 Cobalt / yt-dlp 直通 libmpv
+    if (!hasBuiltinMatch &&
+        excludeResolvers.isEmpty &&
+        await ResolverHttpHelper.probeDirectMediaContentType(url)) {
       return ResolvedMedia(url: url, title: url);
     }
 

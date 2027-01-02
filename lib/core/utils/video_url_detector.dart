@@ -40,8 +40,11 @@ String? extractVideoUrlFromText(String? rawText) {
   ];
 
   final hasVideoExt = videoExtensions.any(lowerPath.endsWith);
-  final hasStreamHint = lowerPath.contains('/stream/') ||
+  final hasStreamHint = lowerPath.endsWith('/stream') ||
+      lowerPath.contains('/stream/') ||
       lowerPath.contains('/videos/') ||
+      lowerPath.contains('/api/adult/') ||
+      lowerPath.contains('/api/media/') ||
       lowerPath.contains('/api/jf/') ||
       lowerPath.contains('/jellyfin/') ||
       lowerPath.contains('/emby/') ||

@@ -122,10 +122,15 @@ class _GridDesignerPageState extends ConsumerState<GridDesignerPage> {
   }
 
   void _applyAndPlay() {
+    final occupied = {
+      for (final s in ref.read(slotsProvider))
+        if (s.hasMedia) s.slotId,
+    };
     ref.read(layoutProvider.notifier).applyCustomGrid(
           rows: _rows,
           columns: _columns,
           cells: _cells,
+          occupiedSlotIds: occupied,
         );
     Navigator.of(context).pop();
   }

@@ -89,7 +89,7 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
       _syncAllVolumes();
     });
 
-    // 激活窗口或布局变更时，同步音频、自动暂停不再可见的槽位（保留进度）并持久化会话
+    // 激活窗口或布局变更时，同步音频、彻底销毁因缩窗而被移除的槽位并持久化会话（单窗全屏不触发销毁）
     ref.listen<LayoutState>(layoutProvider, (previous, next) {
       if (previous?.activeSlotId != next.activeSlotId) {
         _syncAllVolumes();
@@ -97,10 +97,11 @@ class SlotsNotifier extends Notifier<List<SlotState>> {
       if (previous != null &&
           (previous.layoutType != next.layoutType ||
               previous.gridCells != next.gridCells)) {
-        final nextVisible = next.visibleSlotIds.toSet();
-        for (final prevSlot in previous.visibleSlotIds) {
-          if (!nextVisible.contains(prevSlot)) {
-            pause(prevSlot);
+        final nextLayoutSlots = next.layoutSlotIds.toSet();
+        for (final prevSlot in previous.layoutSlotIds) {
+          if (!nextLayoutSlots.contains(prevSlot) &&
+              (state[prevSlot].hasMedia || _pool.getSlotOrNull(prevSlot) != null)) {
+            clearSlot(prevSlot);
           }
         }
       }

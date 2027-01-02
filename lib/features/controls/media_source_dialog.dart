@@ -110,9 +110,14 @@ class _MediaSourceDialogState extends ConsumerState<_MediaSourceDialog> {
   }
 
   Future<void> _submitUrl() async {
-    // 优先提取分享口令中的视频链接（兼容抖音/B站/TikTok/X 整段分享文案），再回退清洗纯 URL
+    // 优先提取分享口令中的视频链接（兼容抖音/B站/TikTok/X 整段分享文案），再回退提取任意 HTTP(S) URL
     final extracted = extractVideoUrlFromText(_urlController.text);
+    final anyHttpMatch = RegExp(
+      r'https?://[^\s"“”' "'" r'<>，。！？；：）】》]+',
+      caseSensitive: false,
+    ).firstMatch(_urlController.text.trim());
     final raw = extracted ??
+        anyHttpMatch?.group(0) ??
         _urlController.text
             .trim()
             .replaceAll(RegExp(r'^[\s"“”' "'" r']+|[\s"“”' "'" r']+$'), '')

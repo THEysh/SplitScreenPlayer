@@ -306,6 +306,9 @@ class _VideoPaneState extends ConsumerState<VideoPane> {
                             controller: instance.controller,
                             controls: NoVideoControls,
                             fit: slot.fit.boxFit,
+                            // 后台播放/暂停策略由 SlotsNotifier.handleAppPaused() 统一接管，
+                            // 禁用 media_kit_video 默认在 AppLifecycleState.paused 时强制暂停的行为
+                            pauseUponEnteringBackgroundMode: false,
                           ),
                         ),
                       ),

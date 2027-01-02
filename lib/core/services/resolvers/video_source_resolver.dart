@@ -111,9 +111,43 @@ abstract final class ResolverHttpHelper {
       '.mpd',
     ];
     if (directExts.any(lowerPath.endsWith)) return true;
-    return lowerPath.contains('/api/jf/') ||
+    return lowerPath.endsWith('/stream') ||
         lowerPath.contains('/stream/') ||
-        lowerPath.contains('/jellyfin/');
+        lowerPath.contains('/api/adult/') ||
+        lowerPath.contains('/api/jf/') ||
+        lowerPath.contains('/jellyfin/') ||
+        lowerPath.contains('/emby/');
+  }
+
+  /// 轻量 HEAD 嗅探：判断无后缀公网链接是否直接返回音视频 / HLS / DASH 媒体流，避免被 Cobalt / yt-dlp 误拦截
+  static Future<bool> probeDirectMediaContentType(
+    String rawUrl, {
+    Duration timeout = const Duration(seconds: 3),
+  }) async {
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      return false;
+    }
+    final client = HttpClient()..connectionTimeout = timeout;
+    try {
+      final req = await client.headUrl(uri).timeout(timeout);
+      req.headers.set('User-Agent', defaultUserAgent);
+      req.followRedirects = true;
+      req.maxRedirects = 3;
+      final resp = await req.close().timeout(timeout);
+      await resp.drain<void>();
+      if (resp.statusCode < 200 || resp.statusCode >= 300) return false;
+      final mime = (resp.headers.contentType?.mimeType ?? '').toLowerCase();
+      return mime.startsWith('video/') ||
+          mime.startsWith('audio/') ||
+          mime == 'application/vnd.apple.mpegurl' ||
+          mime == 'application/x-mpegurl' ||
+          mime == 'application/dash+xml';
+    } catch (_) {
+      return false;
+    } finally {
+      client.close(force: true);
+    }
   }
 
   /// 判断主机名是否属于局域网、回环地址或本地域名（防止 yt-dlp / Cobalt 误拦截家庭 NAS / IPTV 代理流）
